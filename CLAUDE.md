@@ -1,0 +1,98 @@
+# Meal Planner
+
+A phone web app (installable PWA) that plans a week of family dinners that share ingredients and
+use what's already at home, then builds one shopping list for one weekly trip. The household is
+2 adults and a 2-year-old who eats the family dinner. The owner is not a developer: explain
+changes in plain language.
+
+- **Requirements:** "Meal Planner v1 Requirements" (Claude Doc). Requirement ids (PAN-, REC-,
+  PLAN-, SHOP-, SET-, APP-) are used in code comments and tests.
+- **Design:** "Meal Planner Theme Kit", design v1.3 (baby blue).
+- **Plan:** `MILESTONES.md` (M0 to M5) and the decisions made so far. M0 (foundation) is built.
+
+## Rules that matter most
+
+1. **No build step, no runtime dependencies.** GitHub Pages serves these files exactly as they
+   are. Plain JavaScript, no bundler, no npm packages in the app, no frameworks.
+2. **Bump the version on every change to the app's files, in all three places, to the same number**
+   (changes only to tests, tools or docs don't need it):
+   - `sw.js`: `const CACHE = "meal-planner-vN"`
+   - `index.html`: `<meta name="app-version" content="N">`
+   - `app.js`: `const APP_VERSION = "N"`
+
+   If they don't match, the app refuses to start and shows its Repair message. If `sw.js` isn't
+   bumped, phones never fetch the update. A unit test checks they match.
+3. **Never lose the family's data.** Everything lives in one JSON record in `localStorage`
+   (`meal-planner-data`), described at the top of `store.js`. Changing its shape means bumping
+   `SCHEMA` and adding a step to `MIGRATIONS`, so old phones and old backup files still load.
+   Damaged data is set aside, never deleted.
+4. **Safety first.** Allergies and avoided foods are hard rules everywhere. When goals conflict
+   the order is: safety, balance (protein + starch + vegetable), overlap, preferences.
+5. **Run the tests before every commit** (below). Add tests for new behaviour. Planner and
+   shopping-list merge logic must be covered (APP-8).
+6. **New script files** must be added to the `<script>` list in `index.html`, to `SHELL` in
+   `sw.js`, and to the start-up check (`need`) near the top of `app.js`. A unit test checks this.
+7. **Keep it simple.** About four screens; a feature is added only when real use shows a need.
+   Items in the requirements' "Later backlog" are out of scope for v1.
+
+## Tests
+
+- Unit tests (Node 18+, no installs): `node run-tests.js`.
+- Browser tests (Playwright, headless Chromium): `node tests/browser/run-browser-tests.js`, or
+  name suites: `node tests/browser/run-browser-tests.js tabs offline`; `--list` lists them.
+  Suites: startup, tabs, layout, offline, backup, damaged. Layout screenshots (light and dark at
+  360×740, 390×844, 412×915) go to `test-results/`, which git ignores. Needs the `playwright`
+  npm package with its Chromium.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `index.html` | All markup and CSS (one `<style>` block), the start-up guard script, the script list |
+| `app.js` | Screens, navigation, settings, backup and restore UI, app shell |
+| `foodList.js` | The built-in food list (295 foods, REC-10). Generated once by `tools/convert-foods.py` |
+| `foods.js` | Aisles, storage spots, allergens, food lookup and name search |
+| `store.js` | Saved data: schema, migrations, load and save, backup files |
+| `sw.js` | Offline cache: network first (`cache: "no-cache"`), saved copy offline or after 3 s |
+| `manifest.webmanifest`, `icons/` | Install details and icons. `node tools/make-icons.js` re-renders the PNGs from `icons/icon.svg` |
+| `fonts/` | Inter and Space Grotesk (latin, variable), bundled so the app works offline. SIL OFL |
+| `tools/` | One-off scripts, not part of the app |
+| `run-tests.js`, `tests/browser/` | Tests (not loaded by the app) |
+
+## How the code fits together
+
+- Each helper file is a small UMD module: in the browser it adds to `window.MP`, in Node it's
+  `require()`-able for the unit tests. Keep them free of DOM access.
+- `app.js` is one wrapped script with sections marked `/* ========== Name ========== */`.
+- **Pages:** plan, shop, pantry, recipes (the four tabs) and settings. Each is
+  `<section id="scr-NAME">`. Navigation is hash-based through `go(name)` and `showPage()`. Tabs
+  replace each other in history; Settings is pushed on top of the current tab, so Back and the
+  back gesture return to it. Each page's refresh is in `ENTER`.
+- **State:** `S` in `app.js` is the saved record. Change it, then call `save()`.
+- **Food list:** food ids are the old app's ids (camelCase), so its recipes match by id. Each
+  food has a storage spot, an aisle, allergens, a perishable flag and a toddler hazard
+  ("prepare" with a prep note, or "avoid" under `avoidAge`, default 4).
+
+## Design
+
+From the theme kit. Tokens are CSS custom properties at the top of the `<style>` block, with a
+dark set under `prefers-color-scheme: dark`; use them rather than new hex values.
+
+- Blue means yours, saved, done, or the main action. Orange means it needs attention soon (the
+  only warning colour). Violet means good to know, no action. Grey chips are plain facts.
+  Colour always comes with a text label.
+- Space Grotesk 600–700 for headings and numbers (screen title 30 px, section 18 px). Inter for
+  everything else (body 14–15 px, meta 12–13 px, uppercase labels 11–12 px).
+- Radii: cards 20, summary card 24, inputs 16, buttons and chips pill, sheets 28, nav 26.
+  4 px spacing grid, 20 px screen padding, tap targets at least 44 px (the layout suite checks).
+- In the dark theme cards are lighter than the page and shadows are off.
+- Keep text contrast at 4.5:1 or better.
+
+UI copy (APP-6): plain everyday words, sentence case, active voice, says what will happen
+("Export backup"). Errors say what went wrong and how to fix it. No technical terms.
+
+## Deploying
+
+The `main` branch is published by GitHub Pages (the repository must be public). After a change
+is merged, open the app, wait a few seconds, close it fully and open it again. Always ship every
+file together (the version check enforces this).

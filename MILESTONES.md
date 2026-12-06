@@ -22,7 +22,8 @@ Same shape as `kccarrol/trail-at-home`, so both apps work the same way:
   They stay free of DOM access. `app.js` holds the screens, in sections marked
   `/* ========== Name ========== */`.
 - **Tests:** `node run-tests.js` for unit tests (Node 18+, no installs) and
-  `python3 tests/browser/run_browser_tests.py` for Playwright browser suites.
+  `node tests/browser/run-browser-tests.js` for Playwright browser suites. (Trail at Home drives
+  Playwright from Python; here it runs from Node, which needs no extra installs alongside it.)
 - **Offline:** `sw.js` caches the app shell (network first, saved copy offline). Fonts (Inter,
   Space Grotesk) are bundled as `.woff2` files in `fonts/` so the app works offline from the
   first launch, as the theme kit asks.
@@ -48,7 +49,7 @@ Same shape as `kccarrol/trail-at-home`, so both apps work the same way:
 M3 depends on M1 and M2. M4 depends on M3. M5 depends on M3 and M4. M1 and M2 can be built in
 either order after M0.
 
-## M0 Foundation
+## M0 Foundation (built, version 1)
 
 **Goal:** an installable, offline app shell with the design system, storage, backup and the
 food list in place, so every later milestone only adds features.
@@ -75,7 +76,8 @@ food list in place, so every later milestone only adds features.
 
 **Tests:** food list integrity (unique names, every food has a valid spot, aisle and allergen
 codes); store save, load, migrate and backup round trip; browser suites `startup`, `offline`,
-`tabs`, `layout` (nav and content fit on 360×740, 390×844, 412×915, light and dark).
+`tabs`, `layout` (nav and content fit on 360×740, 390×844, 412×915, light and dark), `backup`
+and `damaged`.
 
 **Done when** the app installs on both phones, opens offline, shows the tab bar with empty
 screens, and a backup file restores to identical data.

@@ -1,0 +1,44 @@
+# Meal Planner
+
+A small phone app that plans a week of family dinners that share ingredients and use what's
+already at home, then builds one shopping list for the weekly shop. Everything stays on your
+phone: no account, no server, and it works offline, including in the store.
+
+**Status:** the foundation (M0) is built: the app installs, works offline, has its four tabs and
+backups. Pantry, recipes, planning and the shopping list arrive in the next updates (see
+`MILESTONES.md`).
+
+## Put it online for free (GitHub Pages)
+
+1. Make the repository public: on GitHub, open the repository's Settings, then General, scroll
+   to "Danger Zone" and choose "Change visibility" → Public. (GitHub Pages is free only for
+   public repositories. Your meal data is never in the repository; it stays on your phone.)
+2. In Settings, open Pages. Under "Build and deployment", set the source to "Deploy from a
+   branch", pick `main` and `/ (root)`, and save.
+3. After a minute or two, the app is at `https://kccarrol.github.io/DaMealPlanner/`.
+
+## Install it on your phone
+
+- **iPhone (Safari):** open the link, tap the Share button, then "Add to Home Screen".
+- **Android (Chrome):** open the link, then open Chrome's ⋮ menu and choose "Install app" or
+  "Add to Home screen".
+
+Open it from your home screen. After the first load it works without internet.
+
+## Updating the app
+
+After a new version is published, open the app, wait a few seconds, close it fully and open it
+again. A "new version is ready" banner with a Reload button may also appear.
+
+## Backups
+
+Your pantry, recipes and settings are saved only on the phone. Removing the app or clearing
+the browser's site data deletes them. In Settings, "Export backup" saves a file to your
+downloads; "Restore from a file" brings it back on any phone.
+
+## Notes
+
+- Always check product labels for allergens. The app helps you plan meals; it isn't medical or
+  nutrition advice.
+- The food list comes from USDA FoodData Central (public domain). The fonts are Inter and Space
+  Grotesk, under the SIL Open Font License (see `fonts/`).

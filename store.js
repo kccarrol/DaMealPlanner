@@ -1,0 +1,104 @@
+/* Meal Planner: saved data (APP-3) and backups (APP-4).
+   Everything the family enters is one JSON record in localStorage under KEY. It is small
+   (a few hundred foods and recipes), so it is read once at start and written after each change.
+
+   State, schema 1:
+     { schema, createdAt, lastBackupAt,
+       settings: { adults, children: [{ age }], allergies: [allergen id], avoid: [food id],
+                   shopDay (0 Sun … 6 Sat), weeknightMax (minutes), setupDone },
+       pantry: [{ foodId, status: "have"|"low"|"out", staple }],
+       customFoods: [food, as in foodList.js, plus custom: true],
+       recipes: [], ratings: { recipeId: "fav"|"ok"|"no" }, plan: null, list: null }
+
+   Changing the shape: bump SCHEMA and add a step to MIGRATIONS that turns schema N-1 into N.
+   Old phones and old backup files then load through every step in turn. Never drop fields a
+   family may have filled in.
+
+   createStore(storage, now?) -> { load(), save(state), KEY }
+     load() -> { state, notice? }. Damaged data is set aside under a dated key, never deleted.
+   makeBackup(state, appVersion, now?) -> JSON text for a backup file
+   readBackup(text) -> state (migrated), or throws an Error with a plain-language message
+   backupFileName(date) -> "meal-planner-backup-2026-12-06.json" */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.MP = Object.assign(root.MP || {}, factory());
+})(typeof self !== "undefined" ? self : this, function () {
+"use strict";
+
+const KEY = "meal-planner-data";
+const SCHEMA = 1;
+const BACKUP_APP = "meal-planner";
+
+function freshState(now = Date.now()) {
+  return {
+    schema: SCHEMA,
+    createdAt: now,
+    lastBackupAt: null,
+    settings: { adults: 2, children: [{ age: 2 }], allergies: [], avoid: [], shopDay: 6, weeknightMax: 45, setupDone: false },
+    pantry: [],
+    customFoods: [],
+    recipes: [],
+    ratings: {},
+    plan: null,
+    list: null
+  };
+}
+
+// MIGRATIONS[n] turns a schema-n record into schema n+1. Empty while schema 1 is the only one.
+const MIGRATIONS = {};
+
+function migrate(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("This isn't Meal Planner data.");
+  const from = data.schema;
+  if (!Number.isInteger(from) || from < 1) throw new Error("This isn't Meal Planner data.");
+  if (from > SCHEMA) throw new Error("This was saved by a newer version of the app. Update the app, then try again.");
+  let d = data;
+  for (let v = from; v < SCHEMA; v++) d = MIGRATIONS[v](d);
+  // Fill anything missing with defaults, so a partly filled record still works.
+  const base = freshState(d.createdAt || Date.now());
+  const out = Object.assign({}, base, d, { schema: SCHEMA });
+  out.settings = Object.assign({}, base.settings, d.settings || {});
+  for (const k of ["pantry", "customFoods", "recipes"]) if (!Array.isArray(out[k])) out[k] = [];
+  if (!out.ratings || typeof out.ratings !== "object" || Array.isArray(out.ratings)) out.ratings = {};
+  return out;
+}
+
+const pad = n => String(n).padStart(2, "0");
+const dayStamp = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+function createStore(storage, now = () => Date.now()) {
+  function load() {
+    let raw = null;
+    try { raw = storage.getItem(KEY); } catch (e) { return { state: freshState(now()), notice: "This phone isn't letting the app save. Check the browser isn't in private mode." }; }
+    if (raw == null) return { state: freshState(now()) };
+    try { return { state: migrate(JSON.parse(raw)) }; }
+    catch (e) {
+      // Keep the damaged copy so it can still be rescued, and start with a clean record.
+      const aside = `${KEY}-damaged-${dayStamp(new Date(now()))}-${now()}`;
+      try { storage.setItem(aside, raw); } catch (e2) { /* nothing more we can do */ }
+      return { state: freshState(now()), notice: "Your saved data couldn't be read, so the app started fresh. If you have a backup file, restore it in Settings." };
+    }
+  }
+  function save(state) {
+    try { storage.setItem(KEY, JSON.stringify(state)); }
+    catch (e) { throw new Error("Couldn't save: the phone's storage for this app is full. Export a backup, then free some space."); }
+  }
+  return { load, save, KEY };
+}
+
+function makeBackup(state, appVersion, now = Date.now()) {
+  return JSON.stringify({ app: BACKUP_APP, kind: "backup", appVersion: String(appVersion), exportedAt: new Date(now).toISOString(), data: state }, null, 1);
+}
+
+function readBackup(text) {
+  let file;
+  try { file = JSON.parse(text); }
+  catch (e) { throw new Error("This file isn't a Meal Planner backup. Pick the .json file the app exported."); }
+  if (!file || file.app !== BACKUP_APP || file.kind !== "backup" || !file.data) throw new Error("This file isn't a Meal Planner backup. Pick the .json file the app exported.");
+  return migrate(file.data);
+}
+
+const backupFileName = (date = new Date()) => `meal-planner-backup-${dayStamp(date)}.json`;
+
+return { STORE_KEY: KEY, SCHEMA, freshState, migrate, createStore, makeBackup, readBackup, backupFileName };
+});

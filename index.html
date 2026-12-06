@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Meal Planner</title>
+<meta name="app-version" content="1">
+<meta name="theme-color" content="#EAF4FD" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11161D" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Meal Planner">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/icon-192.png" sizes="192x192">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preload" href="fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+/* Start-up guard. If the app fails to start (a file missing, or files from two different versions),
+   show what went wrong and a Repair button instead of a page that silently does nothing. Repair
+   clears only the app's stored copy of its own files; the pantry, recipes and settings are kept. */
+window.__mp = { ok: false, shown: false };
+function mpRepair() {
+  // Offline, the stored copy is all there is: keep it, and ask to reconnect first.
+  if (!navigator.onLine) { alert("You're offline. Connect to the internet, then tap Repair and reload."); return; }
+  var jobs = [];
+  if (window.caches) jobs.push(caches.keys().then(function (k) { return Promise.all(k.map(function (n) { return caches.delete(n); })); }));
+  if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (r) { return Promise.all(r.map(function (x) { return x.unregister(); })); }));
+  Promise.all(jobs).catch(function () {}).then(function () { location.reload(); });
+}
+function mpFail(msg) {
+  if (window.__mp.ok || window.__mp.shown) return;
+  // Mismatched files usually come from an update caught half-way: repair once automatically.
+  try { if (navigator.onLine && !sessionStorage.getItem("mp-autorepair")) { sessionStorage.setItem("mp-autorepair", "1"); mpRepair(); return; } } catch (e) {}
+  window.__mp.shown = true;
+  var show = function () {
+    var d = document.createElement("div");
+    d.className = "bootfail"; d.setAttribute("role", "alert");
+    d.innerHTML = '<b>The app couldn\'t start.</b><span>One of its files is missing or from a different version. This usually means an update didn\'t fully download.</span><small class="why"></small><button type="button" class="btn primary">Repair and reload</button><small>Repair downloads a fresh copy of the app. Your pantry, recipes and settings are kept.</small>';
+    d.querySelector(".why").textContent = "Details: " + msg;
+    d.querySelector("button").onclick = function () { try { sessionStorage.removeItem("mp-autorepair"); } catch (e) {} mpRepair(); };
+    document.body.insertBefore(d, document.body.firstChild);
+  };
+  if (document.body) show(); else document.addEventListener("DOMContentLoaded", show);
+}
+addEventListener("error", function (e) {
+  var t = e.target;
+  if (t && t.tagName === "SCRIPT") mpFail("The file " + (t.getAttribute("src") || "a script") + " didn't load.");
+  else if (e.message && !window.__mp.ok) mpFail(e.message);
+}, true);
+</script>
+<style>
+/* ===== Meal Planner theme, design v1.3 (baby blue) =====
+   Tokens come from the Meal Planner Theme Kit unchanged. Use these variables, never new hex values.
+   Blue = yours, saved, done, the main action. Orange = needs attention soon (the only warning colour).
+   Violet = good to know, no action. Grey chips = plain facts. Colour always comes with a text label. */
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("fonts/inter.woff2") format("woff2"); }
+@font-face { font-family: "Space Grotesk"; font-style: normal; font-weight: 300 700; font-display: swap; src: url("fonts/space-grotesk.woff2") format("woff2"); }
+:root {
+  color-scheme: light;
+  --ink: #13202E; --muted: #5A6472; --bg: #EAF4FD; --surface: #FFFFFF; --line: #D5E7F8; --line-soft: #E4F0FB;
+  --control: #7C8798; --brand: #62B3F4; --on-brand: #082440; --brand-edge: #3389D8; --brand-text: #1769C0;
+  --brand-ink: #0E4C8C; --brand-tint: #D6ECFD; --brand-wash: #EEF7FF; --on-brand-muted: #123D68;
+  --orange: #A3480B; --orange-ink: #8A3D0A; --orange-tint: #FCEBDD; --info-ink: #5B3FA6; --info-tint: #EFEAFB;
+  --hero-gradient: linear-gradient(135deg, #A8D8FB, #5AAEF2);
+  --radius-card: 20px; --radius-hero: 24px; --radius-input: 16px; --radius-pill: 999px; --radius-sheet: 28px; --radius-nav: 26px;
+  --shadow-card: 0 1px 2px rgb(40 110 180 / 0.05), 0 4px 16px rgb(40 110 180 / 0.08);
+  --shadow-nav: 0 8px 28px rgb(40 110 180 / 0.18);
+  --shadow-hero: 0 10px 24px rgb(98 179 244 / 0.40);
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Inter", sans-serif;
+  --pad: 20px;
+  --nav-h: 72px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ink: #E8EDF3; --muted: #A3AEBD; --bg: #11161D; --surface: #1A212B; --line: #2C3541; --line-soft: #232B36;
+    --control: #6B7684; --brand: #6CB8F5; --brand-edge: #6CB8F5; --brand-text: #8CC8F8; --brand-ink: #9CCFF9;
+    --brand-tint: #15304A; --brand-wash: #142536; --orange-ink: #F4B183; --orange-tint: #3A2414;
+    --info-ink: #C5B5F2; --info-tint: #241D3A;
+    --shadow-card: none; --shadow-hero: none; --shadow-nav: 0 8px 28px rgb(0 0 0 / 0.45);
+  }
+}
+* { box-sizing: border-box; min-width: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font-sans); -webkit-font-smoothing: antialiased; overflow-x: clip;
+  padding-bottom: calc(var(--nav-h) + 28px + env(safe-area-inset-bottom)); -webkit-tap-highlight-color: transparent; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.1; margin: 0; text-wrap: balance; }
+h1 { font-size: 30px; font-weight: 700; }
+h2 { font-size: 18px; font-weight: 600; }
+p { margin: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+a { color: var(--brand-text); }
+.muted { color: var(--muted); }
+.label { font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+[hidden] { display: none !important; }
+
+/* ===== Header ===== */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: calc(14px + env(safe-area-inset-top)) var(--pad) 6px; max-width: 640px; margin: 0 auto; }
+.top .date { font-size: 13px; color: var(--muted); font-weight: 500; }
+.iconbtn { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: var(--radius-pill);
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-card); cursor: pointer; }
+.iconbtn:focus-visible, .btn:focus-visible, .tab:focus-visible, .row:focus-visible { outline: 3px solid var(--brand-text); outline-offset: 2px; }
+
+/* ===== Pages ===== */
+main { max-width: 640px; margin: 0 auto; padding: 8px var(--pad) 0; }
+.page { display: grid; gap: 14px; }
+.page > header { display: grid; gap: 4px; padding: 6px 0 4px; }
+.page > header .back { justify-self: start; margin-bottom: 6px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 18px; box-shadow: var(--shadow-card); display: grid; gap: 10px; }
+.card > .chip { justify-self: start; }
+.hero { background: var(--hero-gradient); color: var(--on-brand); border-radius: var(--radius-hero); padding: 22px; box-shadow: var(--shadow-hero); display: grid; gap: 8px; }
+.hero h2 { font-size: 22px; font-weight: 700; }
+.hero p { color: var(--on-brand-muted); }
+.empty { text-align: center; justify-items: center; padding: 28px 22px; }
+.empty .art { width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; background: var(--brand-tint); color: var(--brand-ink); }
+.empty p { max-width: 34ch; }
+.chip { display: inline-flex; align-items: center; gap: 6px; border-radius: var(--radius-pill); padding: 5px 12px; font-size: 13px; font-weight: 600; }
+.chip.info { background: var(--info-tint); color: var(--info-ink); }
+.chip.ok { background: var(--brand-tint); color: var(--brand-ink); }
+.chip.warn { background: var(--orange-tint); color: var(--orange-ink); }
+.chip.fact { background: var(--line-soft); color: var(--muted); }
+.btn { min-height: 44px; border-radius: var(--radius-pill); border: 1px solid var(--line); background: var(--surface); color: var(--brand-text);
+  font-weight: 600; font-size: 15px; padding: 0 18px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: var(--shadow-card); }
+.btn.primary { background: var(--brand); border-color: var(--brand-edge); color: var(--on-brand); box-shadow: var(--shadow-hero); }
+.btn.wide { width: 100%; }
+.btn:disabled { opacity: .55; cursor: default; }
+.btns { display: flex; flex-wrap: wrap; gap: 10px; }
+.btns .btn { flex: 1 1 160px; }
+.note { border-radius: var(--radius-card); padding: 14px 16px; font-size: 14px; }
+.note.info { background: var(--info-tint); color: var(--info-ink); }
+.note.warn { background: var(--orange-tint); color: var(--orange-ink); }
+.facts { display: grid; gap: 6px; font-size: 14px; }
+.facts div { display: flex; justify-content: space-between; gap: 12px; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; font-weight: 600; text-align: right; }
+
+/* ===== Floating tab bar ===== */
+.tabbar { position: fixed; z-index: 10; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom));
+  width: min(420px, calc(100% - 24px)); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-nav); padding: 6px; box-shadow: var(--shadow-nav); }
+.tab { height: 60px; border: 0; border-radius: 20px; background: none; color: var(--muted); font-size: 11px; font-weight: 500;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer; }
+.tab[aria-current="page"] { background: var(--brand); color: var(--on-brand); font-weight: 700; }
+
+/* ===== Dialog, toast, update banner, start-up failure ===== */
+dialog { border: 0; padding: 0; background: transparent; color: var(--ink); max-width: 100%; }
+dialog::backdrop { background: rgb(8 20 32 / 0.45); }
+.sheet { width: min(480px, calc(100vw - 24px)); background: var(--surface); border-radius: var(--radius-sheet); padding: 22px; display: grid; gap: 12px; box-shadow: var(--shadow-nav); }
+.toast { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav-h) + 30px + env(safe-area-inset-bottom));
+  background: var(--on-brand); color: #fff; padding: 10px 18px; border-radius: var(--radius-pill); font-size: 14px; max-width: calc(100% - 32px);
+  opacity: 0; transition: opacity .2s; pointer-events: none; }
+.toast.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+.banner { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: var(--brand-tint); color: var(--brand-ink); padding: calc(8px + env(safe-area-inset-top)) var(--pad) 8px; font-size: 14px; font-weight: 600; }
+.banner.warn { background: var(--orange-tint); color: var(--orange-ink); }
+.bootfail { margin: 16px; padding: 18px; display: grid; gap: 10px; border-radius: var(--radius-card); background: var(--orange-tint); color: var(--orange-ink); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="banner" id="updBanner" role="status" hidden><span>A new version is ready.</span><button class="btn" id="updBtn" type="button">Reload</button></div>
+<div class="banner warn" id="noticeBanner" role="alert" hidden><span id="noticeText"></span><button class="btn" id="noticeClose" type="button">OK</button></div>
+
+<div class="top">
+  <span class="date" id="today"></span>
+  <button class="iconbtn" type="button" data-go="settings" aria-label="Settings" id="settingsBtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
+</div>
+
+<main>
+  <section class="page" id="scr-plan" aria-labelledby="h-plan">
+    <header><h1 id="h-plan">This week</h1></header>
+    <div class="hero">
+      <h2>Dinners, sorted</h2>
+      <p>Pick the dinners you want, and the app fills the other nights with ones that share ingredients with them and with what you have at home.</p>
+    </div>
+    <div class="card empty">
+      <div class="art"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></div>
+      <h2>No plan yet</h2>
+      <p class="muted">Planning your week arrives in a coming update. Your week's dinners will show here.</p>
+    </div>
+  </section>
+
+  <section class="page" id="scr-shop" aria-labelledby="h-shop" hidden>
+    <header><h1 id="h-shop">Shopping list</h1></header>
+    <div class="card empty">
+      <div class="art"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L21 8H6.2"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg></div>
+      <h2>Nothing to buy yet</h2>
+      <p class="muted">Once you plan a week, everything you need that isn't at home shows here, sorted by aisle.</p>
+    </div>
+  </section>
+
+  <section class="page" id="scr-pantry" aria-labelledby="h-pantry" hidden>
+    <header><h1 id="h-pantry">Pantry</h1></header>
+    <div class="card empty">
+      <div class="art"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg></div>
+      <h2>Your pantry is empty</h2>
+      <p class="muted">Foods you have at home will show here, grouped into Fresh, Freezer, Pantry and Spices.</p>
+      <p class="muted" id="foodCount"></p>
+    </div>
+  </section>
+
+  <section class="page" id="scr-recipes" aria-labelledby="h-recipes" hidden>
+    <header><h1 id="h-recipes">Recipes</h1></header>
+    <div class="card empty">
+      <div class="art"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg></div>
+      <h2>Recipes are on the way</h2>
+      <p class="muted">A starter set of quick family dinners arrives in a coming update, and you'll be able to add your own.</p>
+    </div>
+  </section>
+
+  <section class="page" id="scr-settings" aria-labelledby="h-settings" hidden>
+    <header>
+      <button class="btn back" type="button" data-back><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Back</button>
+      <h1 id="h-settings">Settings</h1>
+    </header>
+    <div class="card">
+      <h2>Backup</h2>
+      <p class="muted">Everything you enter is saved only on this phone. A backup file keeps it safe if the phone is lost or the app is removed.</p>
+      <p id="backupWhen" class="chip fact"></p>
+      <div class="btns">
+        <button class="btn primary" type="button" id="exportBtn">Export backup</button>
+        <button class="btn" type="button" id="restoreBtn">Restore from a file</button>
+      </div>
+      <input type="file" id="restoreFile" accept="application/json,.json" class="sr" tabindex="-1" aria-hidden="true">
+    </div>
+    <div class="card">
+      <h2>About</h2>
+      <p class="note info">Always check product labels for allergens. Meal Planner helps you plan meals; it isn't medical or nutrition advice.</p>
+      <dl class="facts">
+        <div><dt>Version</dt><dd id="verText"></dd></div>
+        <div><dt>Foods in the food list</dt><dd id="foodsText"></dd></div>
+        <div><dt>Saved on this phone</dt><dd id="persistText">Checking…</dd></div>
+      </dl>
+    </div>
+  </section>
+</main>
+
+<nav class="tabbar" id="tabbar" aria-label="Main">
+  <button class="tab" type="button" data-tab="plan"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Plan</button>
+  <button class="tab" type="button" data-tab="shop"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L21 8H6.2"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg>Shop</button>
+  <button class="tab" type="button" data-tab="pantry"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg>Pantry</button>
+  <button class="tab" type="button" data-tab="recipes"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg>Recipes</button>
+</nav>
+
+<dialog id="confirmDlg" aria-labelledby="confirmTitle">
+  <form method="dialog" class="sheet">
+    <h2 id="confirmTitle"></h2>
+    <p id="confirmText" class="muted"></p>
+    <div class="btns">
+      <button class="btn" value="no" type="submit">Cancel</button>
+      <button class="btn primary" value="yes" type="submit" id="confirmYes"></button>
+    </div>
+  </form>
+</dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="foodList.js"></script>
+<script src="foods.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+<script>if (!window.__mp.ok) mpFail("The app's main file (app.js) didn't finish starting. It may be from a different version than index.html.");</script>
+</body>
+</html>
