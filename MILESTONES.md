@@ -82,7 +82,7 @@ and `damaged`.
 **Done when** the app installs on both phones, opens offline, shows the tab bar with empty
 screens, and a backup file restores to identical data.
 
-## M1 Setup and pantry
+## M1 Setup and pantry (built, version 2)
 
 **Goal:** first-time setup in about 3 minutes, and a pantry the family keeps up to date with
 one tap per item.
@@ -111,6 +111,11 @@ one tap per item.
 
 **Tests:** pantry add, rename, remove, status cycle, staple flag, Running low filter, custom-food
 allergen record; browser suite `setup` (all 3 steps in a fresh profile) and `pantry`.
+
+**As built:** SET-2 also offers a Vegetarian diet (no meat, poultry or fish, including broths and
+fish sauce). Only foods the family added can be renamed; built-in foods keep one name
+everywhere, as PAN-1 asks. Settings has Household, Allergies and diets, Foods to avoid, and
+Shopping and cooking (shopping day, weeknight time).
 
 ## M2 Recipes
 

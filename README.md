@@ -4,9 +4,10 @@ A small phone app that plans a week of family dinners that share ingredients and
 already at home, then builds one shopping list for the weekly shop. Everything stays on your
 phone: no account, no server, and it works offline, including in the store.
 
-**Status:** the foundation (M0) is built: the app installs, works offline, has its four tabs and
-backups. Pantry, recipes, planning and the shopping list arrive in the next updates (see
-`MILESTONES.md`).
+**Status:** version 2. The app installs, works offline and keeps backups. First-time setup
+(household, allergies, foods to avoid, what's in your kitchen) and the pantry (Have / Low / Out,
+staples, Running low) work. Recipes, planning and the shopping list arrive in the next updates
+(see `MILESTONES.md`).
 
 ## Put it online for free (GitHub Pages)
 

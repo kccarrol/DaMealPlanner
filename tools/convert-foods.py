@@ -68,8 +68,9 @@ def convert(cat):
         bad = set(allergens) - ALLERGENS
         if bad:
             raise SystemExit(f"{f['id']}: unknown allergens {bad}")
-        item = {"id": f["id"], "name": f["name"]}
-        aliases = [a for a in f.get("aliases", []) if a.lower() != f["name"].lower()]
+        name = f["name"][0].upper() + f["name"][1:]   # display names start with a capital
+        item = {"id": f["id"], "name": name}
+        aliases = [a for a in f.get("aliases", []) if a.lower() != name.lower()]
         if aliases:
             item["aliases"] = aliases
         item["spot"] = spot

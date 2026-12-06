@@ -154,6 +154,101 @@ test("a file that isn't a backup gets a plain message", () => {
 });
 test("backup file name carries the date", () => assert.equal(St.backupFileName(new Date(2026, 0, 5)), "meal-planner-backup-2026-01-05.json"));
 
+console.log("Pantry");
+const P = require("./pantry.js");
+test("add puts a food in once, as Have, not a staple", () => {
+  let p = P.addItem([], "rice");
+  assert.deepEqual(p, [{ foodId: "rice", status: "have", staple: false }]);
+  assert.equal(P.addItem(p, "rice"), p, "adding again changes nothing");
+  p = P.addItem(p, "cilantro", "low");
+  assert.equal(p[1].status, "low");
+  assert.throws(() => P.addItem([], "x", "gone"));
+});
+test("one tap moves Have to Low to Out and back to Have (PAN-3)", () => {
+  let p = P.addItem([], "rice");
+  const seen = [];
+  for (let i = 0; i < 4; i++) { seen.push(p[0].status); p = P.cycleStatus(p, "rice"); }
+  assert.deepEqual(seen, ["have", "low", "out", "have"]);
+});
+test("changes never modify the list passed in", () => {
+  const p = P.addItem([], "rice"), frozen = JSON.stringify(p);
+  P.cycleStatus(p, "rice"); P.setStaple(p, "rice", true); P.setSpot(p, "rice", "freezer", foods); P.removeItem(p, "rice");
+  assert.equal(JSON.stringify(p), frozen);
+});
+test("staples, remove (PAN-1, PAN-4)", () => {
+  let p = P.addItem(P.addItem([], "rice"), "salt");
+  p = P.setStaple(p, "salt", true);
+  assert.equal(p.find(i => i.foodId === "salt").staple, true);
+  p = P.removeItem(p, "rice");
+  assert.deepEqual(p.map(i => i.foodId), ["salt"]);
+});
+test("grouped by storage spot in order, names A to Z (PAN-2)", () => {
+  let p = [];
+  for (const id of ["salt", "rice", "peas", "spinach", "cumin", "apple"]) p = P.addItem(p, id);
+  const g = P.groupBySpot(p, foods);
+  assert.deepEqual(g.map(x => x.spot), ["fresh", "freezer", "pantry", "spices"]);
+  assert.deepEqual(g[0].items.map(i => i.foodId), ["apple", "spinach"]);
+  assert.deepEqual(g[3].items.map(i => i.foodId), ["cumin", "salt"]);
+});
+test("an item can move to another storage spot, and back (PAN-1)", () => {
+  let p = P.addItem([], "chickenBreast");
+  p = P.setSpot(p, "chickenBreast", "freezer", foods);
+  assert.equal(p[0].spot, "freezer");
+  assert.equal(P.spotOf(p[0], foods), "freezer");
+  assert.deepEqual(P.groupBySpot(p, foods).map(g => g.spot), ["freezer"]);
+  p = P.setSpot(p, "chickenBreast", "fresh", foods);
+  assert.equal(p[0].spot, undefined, "back to its own spot clears the override");
+  assert.throws(() => P.setSpot(p, "chickenBreast", "garage", foods));
+});
+test("Running low lists Out first, then Low, by name (PAN-5)", () => {
+  let p = [];
+  for (const id of ["rice", "salt", "apple", "milk2", "cumin"]) p = P.addItem(p, id);
+  p = P.setStatus(p, "salt", "low"); p = P.setStatus(p, "apple", "low"); p = P.setStatus(p, "cumin", "out");
+  assert.deepEqual(P.runningLow(p, foods).map(i => i.foodId), ["cumin", "apple", "salt"]);
+});
+test("custom foods: aisle Other, allergens asked once, unique names (REC-9)", () => {
+  const fx = F.createFoods(FOOD_LIST);
+  const f = P.makeCustomFood("  Grandma's   salsa ", { spot: "fresh", allergens: ["sesame", "sesame", "bogus"] }, fx);
+  assert.equal(f.name, "Grandma's salsa"); assert.equal(f.aisle, "other"); assert.equal(f.spot, "fresh");
+  assert.deepEqual(f.allergens, ["sesame"]); assert.equal(f.custom, true); assert.equal(f.allergensAsked, true);
+  assert.ok(!fx.byId(f.id));
+  assert.throws(() => P.makeCustomFood("Cilantro", {}, fx), /already in the food list/);
+  assert.throws(() => P.makeCustomFood("   ", {}, fx), /Type a name/);
+  assert.equal(P.makeCustomFood("Diapers", {}, fx).spot, "pantry");
+});
+test("only custom foods can be renamed", () => {
+  const c = P.makeCustomFood("Diapers", {}, foods);
+  const fx = F.createFoods(FOOD_LIST, [c]);
+  const list = P.renameCustomFood([c], c.id, "Diapers size 4", fx);
+  assert.equal(list[0].name, "Diapers size 4");
+  assert.throws(() => P.renameCustomFood([c], "rice", "Rice!", fx), /Only foods you added/);
+  assert.throws(() => P.renameCustomFood([c], c.id, "white rice", F.createFoods(FOOD_LIST, [c, { id: "c2", name: "white rice" }])), /already/);
+});
+test("every common food for setup is on the food list, in the right spot (PAN-9)", () => {
+  const all = Object.entries(P.COMMON_FOODS);
+  assert.deepEqual(all.map(a => a[0]), ["fresh", "freezer", "pantry", "spices"]);
+  for (const [spot, ids] of all) for (const id of ids) {
+    const f = foods.byId(id);
+    assert.ok(f, `${id} not on the food list`);
+    assert.equal(f.spot, spot, `${id} is in ${f.spot}, listed under ${spot}`);
+  }
+});
+test("household rules: allergens, nut-free, foods to avoid, vegetarian (SET-2, SET-3)", () => {
+  const set = { allergies: [], avoid: [], diets: [] };
+  assert.equal(P.blockedBy(foods.byId("peanutButter"), set), null);
+  assert.equal(P.blockedBy(foods.byId("peanutButter"), Object.assign({}, set, { allergies: P.NUT_FREE })), "Contains peanuts");
+  assert.equal(P.blockedBy(foods.byId("walnuts"), Object.assign({}, set, { allergies: P.NUT_FREE })), "Contains tree nuts");
+  assert.equal(P.blockedBy(foods.byId("cilantro"), Object.assign({}, set, { avoid: ["cilantro"] })), "On your foods-to-avoid list");
+  const veg = Object.assign({}, set, { diets: ["vegetarian"] });
+  for (const id of ["chickenBreast", "salmon", "shrimp", "chickenBroth", "fishSauce", "tuna"]) assert.equal(P.blockedBy(foods.byId(id), veg), "Not vegetarian", id);
+  for (const id of ["vegBroth", "tofu", "grahamCrackers", "egg", "cheddar"]) assert.equal(P.blockedBy(foods.byId(id), veg), null, id);
+});
+test("settings limits", () => {
+  assert.equal(P.clampSetting(0, P.LIMITS.adults), 1);
+  assert.equal(P.clampSetting("200", P.LIMITS.weeknightMax), 120);
+  assert.equal(P.clampSetting(2.6, P.LIMITS.childAge), 3);
+});
+
 console.log("App files");
 test("the version number matches in sw.js, index.html and app.js", () => {
   const sw = read("sw.js").match(/const CACHE = "meal-planner-v(\d+)"/)[1];

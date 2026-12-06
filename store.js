@@ -4,7 +4,7 @@
 
    State, schema 1:
      { schema, createdAt, lastBackupAt,
-       settings: { adults, children: [{ age }], allergies: [allergen id], avoid: [food id],
+       settings: { adults, children: [{ age }], allergies: [allergen id], diets: ["vegetarian"?], avoid: [food id],
                    shopDay (0 Sun … 6 Sat), weeknightMax (minutes), setupDone },
        pantry: [{ foodId, status: "have"|"low"|"out", staple }],
        customFoods: [food, as in foodList.js, plus custom: true],
@@ -34,7 +34,7 @@ function freshState(now = Date.now()) {
     schema: SCHEMA,
     createdAt: now,
     lastBackupAt: null,
-    settings: { adults: 2, children: [{ age: 2 }], allergies: [], avoid: [], shopDay: 6, weeknightMax: 45, setupDone: false },
+    settings: { adults: 2, children: [{ age: 2 }], allergies: [], diets: [], avoid: [], shopDay: 6, weeknightMax: 45, setupDone: false },
     pantry: [],
     customFoods: [],
     recipes: [],

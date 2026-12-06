@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Meal Planner</title>
-<meta name="app-version" content="1">
+<meta name="app-version" content="2">
 <meta name="theme-color" content="#EAF4FD" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#11161D" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -112,6 +112,7 @@ main { max-width: 640px; margin: 0 auto; padding: 8px var(--pad) 0; }
 .page { display: grid; gap: 14px; }
 .page > header { display: grid; gap: 4px; padding: 6px 0 4px; }
 .page > header .back { justify-self: start; margin-bottom: 6px; }
+.page > header.titlebar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); padding: 18px; box-shadow: var(--shadow-card); display: grid; gap: 10px; }
 .card > .chip { justify-self: start; }
 .hero { background: var(--hero-gradient); color: var(--on-brand); border-radius: var(--radius-hero); padding: 22px; box-shadow: var(--shadow-hero); display: grid; gap: 8px; }
@@ -140,6 +141,75 @@ main { max-width: 640px; margin: 0 auto; padding: 8px var(--pad) 0; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; font-weight: 600; text-align: right; }
 
+/* ===== Controls: steppers, toggle chips, segments, switches, inputs ===== */
+.field { display: grid; gap: 8px; }
+.field > .lbl { font-weight: 600; font-size: 14px; }
+.field > .hint { font-size: 13px; color: var(--muted); }
+.stepper { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.stepper .ctl { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--bg); padding: 3px; }
+.stepper .ctl button { width: 44px; height: 44px; border-radius: var(--radius-pill); border: 0; background: var(--surface); color: var(--brand-text); font-size: 22px; font-weight: 600; cursor: pointer; box-shadow: var(--shadow-card); }
+.stepper .ctl button:disabled { opacity: .4; cursor: default; }
+.stepper .ctl output { min-width: 3.2ch; text-align: center; font: 700 20px var(--font-display); }
+.toggles { display: flex; flex-wrap: wrap; gap: 8px; }
+.tog { min-height: 44px; border-radius: var(--radius-pill); border: 1px solid var(--control); background: var(--surface); color: var(--ink);
+  padding: 0 16px; font-weight: 500; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.tog[aria-pressed="true"] { background: var(--brand); border-color: var(--brand-edge); color: var(--on-brand); font-weight: 700; }
+.tog[aria-pressed="true"]::before { content: "✓"; }
+.tog .x { font-weight: 700; color: var(--muted); }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-pill); padding: 3px; }
+.seg button { min-height: 44px; border: 0; border-radius: var(--radius-pill); background: none; color: var(--muted); font-weight: 600; font-size: 14px; cursor: pointer; padding: 0 8px; }
+.seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-card); }
+.seg.status button[aria-pressed="true"][data-v="have"] { background: var(--brand); color: var(--on-brand); }
+.seg.status button[aria-pressed="true"][data-v="low"] { background: var(--orange-tint); color: var(--orange-ink); }
+.seg.status button[aria-pressed="true"][data-v="out"] { background: var(--orange); color: #fff; }
+.switch { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 44px; cursor: pointer; }
+.switch input { appearance: none; -webkit-appearance: none; flex: none; width: 52px; height: 32px; border-radius: 999px; background: var(--control); position: relative; cursor: pointer; margin: 0; }
+.switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 26px; height: 26px; border-radius: 50%; background: #fff; transition: left .15s; }
+.switch input:checked { background: var(--brand-edge); }
+.switch input:checked::after { left: 23px; }
+.switch input:focus-visible { outline: 3px solid var(--brand-text); outline-offset: 2px; }
+.text { width: 100%; min-height: 48px; border-radius: var(--radius-input); border: 1px solid var(--control); background: var(--surface); padding: 0 14px; font-size: 16px; }
+.text:focus { outline: 3px solid var(--brand-text); outline-offset: 0; border-color: transparent; }
+select.text { appearance: auto; }
+.child { display: flex; align-items: center; gap: 10px; }
+.child .stepper { flex: 1; }
+.linkbtn { min-height: 44px; border: 0; background: none; color: var(--brand-text); font-weight: 600; font-size: 14px; cursor: pointer; padding: 0 6px; }
+.err { color: var(--orange-ink); font-size: 14px; font-weight: 600; }
+
+/* ===== Lists: pantry rows, suggestions ===== */
+.group { display: grid; gap: 8px; }
+.group > h2 { display: flex; align-items: baseline; gap: 8px; padding: 4px 2px 0; }
+.group > h2 small { font: 500 13px var(--font-sans); color: var(--muted); }
+.rows { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-card); overflow: hidden; }
+.item { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 4px; }
+.item + .item { border-top: 1px solid var(--line-soft); }
+.item .row { flex: 1; min-height: 48px; border: 0; background: none; text-align: left; padding: 4px 10px; border-radius: 14px; cursor: pointer; display: grid; gap: 2px; align-content: center; }
+.item .row b { font-weight: 600; font-size: 15px; }
+.item .row span { font-size: 13px; color: var(--muted); }
+.pill { flex: none; min-width: 72px; min-height: 44px; border-radius: var(--radius-pill); border: 0; font-weight: 700; font-size: 14px; cursor: pointer; padding: 0 14px; }
+.pill.have { background: var(--brand-tint); color: var(--brand-ink); }
+.pill.low { background: var(--orange-tint); color: var(--orange-ink); }
+.pill.out { background: var(--orange); color: #fff; }
+.toolbar { display: flex; gap: 10px; align-items: center; }
+.toolbar .seg { flex: 1; }
+.sugg { display: grid; gap: 0; max-height: 46vh; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-card); }
+.sugg:empty { display: none; }
+.sugg button { min-height: 52px; border: 0; background: var(--surface); text-align: left; padding: 8px 14px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.sugg button + button { border-top: 1px solid var(--line-soft); }
+.sugg button span { display: grid; gap: 2px; }
+.sugg button small { color: var(--muted); font-size: 13px; }
+.sugg button .chip { flex: none; }
+.sugg button.new { color: var(--brand-text); font-weight: 600; }
+.steps { display: flex; gap: 6px; }
+.steps i { height: 6px; flex: 1; border-radius: 3px; background: var(--line); }
+.steps i.on { background: var(--brand-edge); }
+.foot { position: sticky; bottom: 0; display: flex; gap: 10px; padding: 16px 0 calc(12px + env(safe-area-inset-bottom)); margin: 0 calc(-1 * var(--pad)); padding-inline: var(--pad);
+  background: linear-gradient(to bottom, transparent, var(--bg) 35%); }
+.foot .btn { flex: 1; }
+.sheet .scroll { max-height: 62vh; overflow-y: auto; display: grid; gap: 14px; padding: 2px; }
+.sheet .head { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+body.no-tabs { padding-bottom: 0; }
+
 /* ===== Floating tab bar ===== */
 .tabbar { position: fixed; z-index: 10; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom));
   width: min(420px, calc(100% - 24px)); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
@@ -149,9 +219,9 @@ main { max-width: 640px; margin: 0 auto; padding: 8px var(--pad) 0; }
 .tab[aria-current="page"] { background: var(--brand); color: var(--on-brand); font-weight: 700; }
 
 /* ===== Dialog, toast, update banner, start-up failure ===== */
-dialog { border: 0; padding: 0; background: transparent; color: var(--ink); max-width: 100%; }
+dialog { border: 0; padding: 0; background: transparent; color: var(--ink); max-width: 100%; margin: auto auto 0; }
 dialog::backdrop { background: rgb(8 20 32 / 0.45); }
-.sheet { width: min(480px, calc(100vw - 24px)); background: var(--surface); border-radius: var(--radius-sheet); padding: 22px; display: grid; gap: 12px; box-shadow: var(--shadow-nav); }
+.sheet { width: min(520px, 100vw); background: var(--surface); border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; padding: 22px var(--pad) calc(22px + env(safe-area-inset-bottom)); display: grid; gap: 12px; box-shadow: var(--shadow-nav); }
 .toast { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav-h) + 30px + env(safe-area-inset-bottom));
   background: var(--on-brand); color: #fff; padding: 10px 18px; border-radius: var(--radius-pill); font-size: 14px; max-width: calc(100% - 32px);
   opacity: 0; transition: opacity .2s; pointer-events: none; }
@@ -197,12 +267,46 @@ dialog::backdrop { background: rgb(8 20 32 / 0.45); }
   </section>
 
   <section class="page" id="scr-pantry" aria-labelledby="h-pantry" hidden>
-    <header><h1 id="h-pantry">Pantry</h1></header>
-    <div class="card empty">
+    <header class="titlebar"><h1 id="h-pantry">Pantry</h1><button class="btn primary" type="button" data-act="add-open">Add food</button></header>
+    <div class="seg" role="group" aria-label="Show">
+      <button type="button" data-act="pfilter" data-v="all" aria-pressed="true">All</button>
+      <button type="button" data-act="pfilter" data-v="low" aria-pressed="false" id="lowTab">Running low</button>
+    </div>
+    <div id="pantryList" class="page"></div>
+    <div class="card empty" id="pantryEmpty" hidden>
       <div class="art"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg></div>
       <h2>Your pantry is empty</h2>
-      <p class="muted">Foods you have at home will show here, grouped into Fresh, Freezer, Pantry and Spices.</p>
-      <p class="muted" id="foodCount"></p>
+      <p class="muted">Add the foods you have at home. The planner uses them first, so you buy less.</p>
+      <button class="btn primary" type="button" data-go="pick">Pick common foods</button>
+    </div>
+    <div class="card empty" id="lowEmpty" hidden>
+      <h2>Nothing running low</h2>
+      <p class="muted">Tap an item's Have button to mark it Low or Out. Those items show here.</p>
+    </div>
+    <button class="linkbtn" type="button" data-go="pick" id="pickMore" hidden>Pick from common foods</button>
+  </section>
+
+  <section class="page" id="scr-pick" aria-labelledby="h-pick" hidden>
+    <header>
+      <button class="btn back" type="button" data-back><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Back</button>
+      <h1 id="h-pick">Common foods</h1>
+      <p class="muted">Tap everything you have at home now. You can change it any time.</p>
+    </header>
+    <div id="pickBody" class="page"></div>
+    <div class="foot"><button class="btn primary" type="button" data-act="pick-save" id="pickSave">Add to pantry</button></div>
+  </section>
+
+  <section class="page" id="scr-setup" aria-labelledby="h-setup" hidden>
+    <header>
+      <div class="steps" aria-hidden="true"><i></i><i></i><i></i></div>
+      <p class="label" id="setupStep"></p>
+      <h1 id="h-setup"></h1>
+      <p class="muted" id="setupLead"></p>
+    </header>
+    <div id="setupBody" class="page"></div>
+    <div class="foot">
+      <button class="btn" type="button" data-act="setup-back" id="setupBack">Back</button>
+      <button class="btn primary" type="button" data-act="setup-next" id="setupNext">Next</button>
     </div>
   </section>
 
@@ -220,6 +324,10 @@ dialog::backdrop { background: rgb(8 20 32 / 0.45); }
       <button class="btn back" type="button" data-back><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>Back</button>
       <h1 id="h-settings">Settings</h1>
     </header>
+    <div class="card"><h2>Household</h2><div id="setHousehold" class="page"></div></div>
+    <div class="card"><h2>Allergies and diets</h2><div id="setAllergies" class="page"></div></div>
+    <div class="card"><h2>Foods to avoid</h2><div id="setAvoid" class="page"></div></div>
+    <div class="card"><h2>Shopping and cooking</h2><div id="setWeek" class="page"></div></div>
     <div class="card">
       <h2>Backup</h2>
       <p class="muted">Everything you enter is saved only on this phone. A backup file keeps it safe if the phone is lost or the app is removed.</p>
@@ -259,11 +367,24 @@ dialog::backdrop { background: rgb(8 20 32 / 0.45); }
     </div>
   </form>
 </dialog>
+<dialog id="itemDlg" aria-labelledby="itemTitle">
+  <div class="sheet">
+    <div class="head"><h2 id="itemTitle"></h2><button class="btn" type="button" data-act="item-close">Done</button></div>
+    <div class="scroll" id="itemBody"></div>
+  </div>
+</dialog>
+<dialog id="addDlg" aria-labelledby="addTitle">
+  <div class="sheet">
+    <div class="head"><h2 id="addTitle">Add food</h2><button class="btn" type="button" data-act="add-close">Done</button></div>
+    <div class="scroll" id="addBody"></div>
+  </div>
+</dialog>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="foodList.js"></script>
 <script src="foods.js"></script>
 <script src="store.js"></script>
+<script src="pantry.js"></script>
 <script src="app.js"></script>
 <script>if (!window.__mp.ok) mpFail("The app's main file (app.js) didn't finish starting. It may be from a different version than index.html.");</script>
 </body>
