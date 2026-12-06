@@ -55,7 +55,8 @@ food list in place, so every later milestone only adds features.
 
 **Requirements**
 
-- APP-1 Phone-first layout: 20 px screen padding, 44 px tap targets, floating bottom nav.
+- APP-1 Phone-first layout: 20 px screen padding, 44 px tap targets, floating bottom nav with
+  4 tabs (Plan, Shop, Pantry, Recipes) and a Settings button in the header.
 - APP-2 Installable on iPhone (Safari) and Android (Chrome): `manifest.webmanifest`, PNG icons
   (192, 512, maskable 512, 180 apple-touch) rendered once from the theme kit's app icon SVG,
   iOS meta tags.
@@ -63,7 +64,8 @@ food list in place, so every later milestone only adds features.
 - APP-4 (first half) Export a backup file and restore from one. The 14-day reminder comes in M5.
 - APP-6 Plain, everyday wording. A short copy guide goes in `CLAUDE.md`.
 - APP-7 An "About" note in Settings: check product labels for allergens; not medical advice.
-- REC-10 The built-in food list: about 300 foods in `foods.js`, each with name, storage spot
+- REC-10 The built-in food list: about 300 foods in `foods.js` (seeded from the old app's
+  295-food catalog, see below), each with name, storage spot
   (Fresh, Freezer, Pantry, Spices), shopping aisle (the 9 aisles in SHOP-4), allergens (milk,
   egg, fish, shellfish, peanut, tree nut, wheat, soy, sesame), a perishable flag and an under-4
   choking-hazard flag. Includes name search for autocomplete (used by PAN-6).
@@ -86,6 +88,7 @@ one tap per item.
 **Requirements**
 
 - SET-1 Household: adults, children, each child's age. Defaults to 2 adults and one 2-year-old.
+  No allergy rules by default.
 - SET-2 Allergies and diets as hard rules. Nut-free means peanut and tree nut.
 - SET-3 Foods to avoid, picked from the food list.
 - SET-4 Shopping day, which sets the start of the plan week.
@@ -114,7 +117,7 @@ allergen record; browser suite `setup` (all 3 steps in a fresh profile) and `pan
 **Requirements**
 
 - REC-1 Starter set of about 20–25 quick, budget-friendly dinners that share ingredients
-  (`starterRecipes.js`). Content depends on open question 2 below.
+  (`starterRecipes.js`): the 27 dinners imported from the old app (see below).
 - REC-2 Add, edit, delete own recipes. Starter recipes can be edited too (edits save as the
   family's copy).
 - REC-3 Name, ingredients (food + amount as written), short steps, hands-on minutes. Amounts are
@@ -233,20 +236,35 @@ All 57 requirements, each in one milestone (APP-4 and APP-8 are split across two
 | Settings |  | SET-1–6 |  |  |  |  |
 | App | APP-1, 2, 3, 4a, 6, 7 |  |  | APP-5, 8a | APP-8b | APP-4b |
 
-## Decisions needed before or during the build
+## Decisions (answered 6 Dec 2026)
 
-1. **Four or five tabs.** The theme kit's nav shows five tabs (Today, Plan, Shop, Pantry,
-   Recipes) plus Settings. The requirements say "about four screens" (Pantry, Recipes, Plan,
-   Shopping list), and PLAN-14 already puts today's dinner at the top of Plan. Recommendation:
-   four tabs (Plan, Shop, Pantry, Recipes) with a Settings button in the header; Plan opens on
-   tonight's dinner. Needed for M0.
-2. **Starter recipes (doc open question).** A list of the family's current regular dinners
-   would seed REC-1 best. Without one, a draft set of 22 is written for review. Needed for M2.
-3. **Default allergies and avoided foods (doc open question).** Settings handles these either
-   way; the answer only sets the defaults. Needed for M1.
-4. **Old app data (doc open question).** `kccarrol/meal-planner` looks like the old app. If its
-   recipes are clean, M2 can import them; this session has not opened that repository.
-5. **Hosting.** `DaMealPlanner` is a private repository. GitHub Pages on a private repository
-   needs a paid GitHub plan. Options: make the repository public, as Trail at Home is; or host
-   it elsewhere for free (for example Cloudflare Pages). The share link (SHOP-8) needs the app's
-   public address. Needed before M0 is installed on a phone.
+| Topic | Decision | Effect on the plan |
+|---|---|---|
+| Navigation | 4 tabs (Plan, Shop, Pantry, Recipes) plus a Settings button in the header | No Today tab. Plan opens on tonight's dinner (PLAN-14). The theme kit's Home icon is not used. |
+| Hosting | Make `DaMealPlanner` public and serve `main` with GitHub Pages | Same as Trail at Home. The share link (SHOP-8) uses the Pages address. Kane changes the visibility in GitHub settings before M0 goes on a phone. |
+| Starter recipes | Import from the old app (`kccarrol/meal-planner`) | See "Data carried over from the old app" below. |
+| Default allergies and diets | None | Settings starts with no allergy rules. The family can add them at setup or later. |
+
+## Data carried over from the old app
+
+The old app (`kccarrol/meal-planner`, React and TypeScript, built around exact quantities)
+has two data files worth keeping. Its code is not reused.
+
+- **Food list (M0, REC-10).** `src/catalog/catalog.json` holds 295 foods from USDA FoodData
+  Central (public domain), each with a name, aliases, an aisle, allergens, a young-child hazard
+  rating and shelf life by storage place. A one-time script converts it to `foods.js`:
+  - name and aliases kept (aliases help PAN-6 search);
+  - aisle mapped to the 9 SHOP-4 aisles (`meat` → Meat & Seafood, `dairy` → Dairy & Eggs, and
+    the old `pantry` aisle split into Dry Goods and Canned & Jarred by hand);
+  - storage spot set from the aisle and shelf life (Fresh, Freezer, Pantry, Spices);
+  - perishable = keeps under about 10 days in the fridge or on the counter;
+  - choking flag = any young-child hazard other than "none";
+  - nutrition, units, package sizes and prices dropped (no calorie maths or prices in v1).
+- **Starter dinners (M2, REC-1).** `src/catalog/starter-library.json` holds 63 recipes, 27 of
+  them dinners: about 4 servings, hands-on minutes from 15 to 35, ingredient lines as written,
+  short steps, toddler notes on 17, a protein tag on all and a leftovers tag on 22. The 27
+  dinners become the starter set (slightly over the doc's 20–25, all inside the 45-minute
+  limit). The import adds what v1 needs and the old data lacks: a named starch and vegetable on
+  each dinner (REC-5), set by hand and checked by a test. Breakfasts, lunches, snacks and
+  smoothies are left out (v1 plans dinners only).
+  The dinners use 98 distinct foods, all on the food list, so they match by id.
