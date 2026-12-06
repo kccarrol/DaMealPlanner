@@ -249,6 +249,106 @@ test("settings limits", () => {
   assert.equal(P.clampSetting(2.6, P.LIMITS.childAge), 3);
 });
 
+console.log("Recipes");
+const R = require("./recipes.js");
+const { STARTER_RECIPES } = require("./starterRecipes.js");
+const fam = (o = {}) => Object.assign({ adults: 2, children: [{ age: 2 }], allergies: [], diets: [], avoid: [] }, o);
+test("27 starter dinners, each complete and using only foods on the food list (REC-1, REC-3)", () => {
+  assert.equal(STARTER_RECIPES.length, 27);
+  const ids = new Set();
+  for (const r of STARTER_RECIPES) {
+    assert.ok(!ids.has(r.id), "duplicate " + r.id); ids.add(r.id);
+    assert.deepEqual(R.validateRecipe(r, foods), [], r.id);
+    assert.ok(r.steps.length >= 1, r.id + " has steps");
+    for (const i of r.ingredients) assert.ok(foods.byId(i.foodId), `${r.id}: ${i.foodId}`);
+    assert.ok(r.minutes <= 45, `${r.id} fits a weeknight`);
+    assert.ok(r.servings >= 4 && r.servings <= 8, `${r.id} serves ${r.servings}`);
+  }
+});
+test("every starter names its protein and starch; a blank vegetable is allowed (REC-5)", () => {
+  for (const r of STARTER_RECIPES) {
+    const ids = new Set(r.ingredients.map(i => i.foodId));
+    assert.ok(ids.has(r.protein) && ids.has(r.starch), r.id);
+    assert.ok(r.veg === null || ids.has(r.veg), r.id);
+  }
+  assert.equal(STARTER_RECIPES.find(r => r.id === "enchiladaBake").veg, null);
+  assert.equal(STARTER_RECIPES.find(r => r.id === "lemonChickenOrzo").starch, "orzo");
+});
+test("starters share ingredients, so the planner has overlap to work with", () => {
+  const count = new Map();
+  for (const r of STARTER_RECIPES) for (const id of new Set(r.ingredients.map(i => i.foodId))) count.set(id, (count.get(id) || 0) + 1);
+  const shared = [...count.values()].filter(n => n >= 3).length;
+  assert.ok(shared >= 15, `${shared} foods are in 3 or more dinners`);
+  assert.ok(STARTER_RECIPES.filter(r => r.leftovers).length >= 15);
+  assert.ok(STARTER_RECIPES.filter(r => r.toddler).length >= 15);
+});
+test("amounts are split from the words as written", () => {
+  assert.deepEqual(R.splitAmount("1 1/2 lb ground beef"), { amount: "1 1/2 lb", as: "ground beef" });
+  assert.deepEqual(R.splitAmount("64 fl oz vegetable broth"), { amount: "64 fl oz", as: "vegetable broth" });
+  assert.deepEqual(R.splitAmount("2 cloves garlic"), { amount: "2 cloves", as: "garlic" });
+  assert.deepEqual(R.splitAmount("1 onion"), { amount: "1", as: "onion" });
+  assert.deepEqual(R.splitAmount("salt to taste"), { amount: "", as: "salt to taste" });
+});
+test("household allergens and avoided foods block a recipe; optional ones are left out (PLAN-9)", () => {
+  const chili = STARTER_RECIPES.find(r => r.id === "turkeyChili");
+  assert.equal(R.safety(chili, foods, fam()).blocked, null);
+  assert.match(R.safety(chili, foods, fam({ allergies: ["milk"] })).blocked, /Contains milk \(cheddar cheese\)/);
+  assert.match(R.safety(chili, foods, fam({ avoid: ["greenPepper"] })).blocked, /foods-to-avoid/);
+  assert.match(R.safety(chili, foods, fam({ diets: ["vegetarian"] })).blocked, /Not vegetarian/);
+  const salmon = STARTER_RECIPES.find(r => r.id === "teriyakiSalmon");
+  const s = R.safety(salmon, foods, fam({ allergies: ["sesame"] }));
+  assert.equal(s.blocked, null, "sesame seeds are optional");
+  assert.deepEqual(s.leaveOut, ["sesameSeeds"]);
+  assert.match(R.safety(salmon, foods, fam({ allergies: ["fish"] })).blocked, /fish/);
+});
+test("toddler hazards show prep notes only when there's an under-4 (REC-7, PLAN-9)", () => {
+  const chili = STARTER_RECIPES.find(r => r.id === "turkeyChili");
+  const s = R.safety(chili, foods, fam());
+  assert.ok(s.hazards.some(h => h.foodId === "kidneyBeans" && /mash/.test(h.note)));
+  assert.equal(s.noSafePrep, false);
+  assert.deepEqual(R.safety(chili, foods, fam({ children: [{ age: 6 }] })).hazards, []);
+  const nuts = { ingredients: [{ foodId: "peanuts", amount: "1 cup" }] };
+  assert.equal(R.safety(nuts, foods, fam()).noSafePrep, true);
+  const honey = { ingredients: [{ foodId: "honey", amount: "1 tbsp" }] };
+  assert.equal(R.safety(honey, foods, fam()).noSafePrep, false, "honey is fine from age 1");
+  assert.equal(R.safety(honey, foods, fam({ children: [{ age: 0 }] })).noSafePrep, true);
+});
+test("the family's copy of a starter replaces it; own recipes follow (REC-2)", () => {
+  const copy = Object.assign({}, STARTER_RECIPES[1], { name: "Our sheet-pan chicken", own: true, replaces: STARTER_RECIPES[1].id });
+  const mine = { id: "r1", name: "Tacos", own: true };
+  const all = R.allRecipes(STARTER_RECIPES, [copy, mine]);
+  assert.equal(all.length, 28);
+  assert.equal(all[1].name, "Our sheet-pan chicken");
+  assert.equal(all[27].id, "r1");
+});
+test("ratings default to OK (REC-8)", () => {
+  assert.equal(R.ratingOf({}, "x"), "ok");
+  assert.equal(R.ratingOf({ x: "fav" }, "x"), "fav");
+  assert.deepEqual(R.RATINGS.map(r => r.label), ["Favorite", "OK", "Don't plan"]);
+});
+test("a new recipe is checked in plain words before saving (REC-2, REC-3, REC-5)", () => {
+  const p = R.validateRecipe({ name: " ", minutes: "x", servings: 0, ingredients: [] }, foods);
+  assert.ok(p.includes("Give the recipe a name."));
+  assert.ok(p.some(x => /Hands-on time/.test(x)));
+  assert.ok(p.includes("Add at least one ingredient."));
+  const d = { id: "r1", name: "  Quesadillas  ", minutes: 15, servings: 4, protein: "blackBeans", starch: "flourTortilla", veg: "redPepper",
+    ingredients: [{ foodId: "blackBeans", amount: "1 can" }, { foodId: "flourTortilla", amount: "8" }, { foodId: "cheddar", amount: "2 cups", as: "shredded cheddar" }],
+    steps: "Fill the tortillas.\n\n Cook 3 minutes a side. ", leftovers: false, toddler: " Cut into strips. " };
+  assert.deepEqual(R.validateRecipe(d, foods), ["The vegetable must be one of the ingredients."]);
+  d.ingredients.push({ foodId: "redPepper", amount: "1" });
+  assert.deepEqual(R.validateRecipe(d, foods), []);
+  const r = R.cleanDraft(d, foods);
+  assert.equal(r.name, "Quesadillas"); assert.equal(r.kind, "beans"); assert.equal(r.own, true);
+  assert.deepEqual(r.steps, ["Fill the tortillas.", "Cook 3 minutes a side."]);
+  assert.equal(r.toddler, "Cut into strips.");
+  assert.deepEqual(r.ingredients[2], { foodId: "cheddar", amount: "2 cups", as: "shredded cheddar" });
+});
+test("main protein kinds", () => {
+  const k = id => R.proteinKind(id, foods);
+  assert.equal(k("chickenThighs"), "chicken"); assert.equal(k("groundBeef"), "beef"); assert.equal(k("sausage"), "pork");
+  assert.equal(k("salmon"), "fish"); assert.equal(k("egg"), "egg"); assert.equal(k("blackBeans"), "beans"); assert.equal(k("ricotta"), "dairy");
+});
+
 console.log("App files");
 test("the version number matches in sw.js, index.html and app.js", () => {
   const sw = read("sw.js").match(/const CACHE = "meal-planner-v(\d+)"/)[1];

@@ -140,6 +140,16 @@ const SUITES = {
       await page.screenshot({ path: path.join(OUT, `plan-${scheme}-${w}x${h}.png`) });
       await page.click('[data-tab="pantry"]');
       await page.screenshot({ path: path.join(OUT, `pantry-${scheme}-${w}x${h}.png`) });
+      await page.click('[data-tab="recipes"]');
+      await page.screenshot({ path: path.join(OUT, `recipes-${scheme}-${w}x${h}.png`) });
+      await page.click('#recipeList [data-param="chickenStirFry"]');
+      const ov = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+      assert.ok(!ov, `${scheme} ${w}x${h} recipe: sideways scroll`);
+      await page.screenshot({ path: path.join(OUT, `recipe-${scheme}-${w}x${h}.png`), fullPage: true });
+      await page.click('#recipeBody [data-go="edit"]');
+      await page.screenshot({ path: path.join(OUT, `edit-${scheme}-${w}x${h}.png`), fullPage: true });
+      await page.click("#scr-edit [data-back]");
+      await page.click("#scr-recipe [data-back]");
       await page.click("#settingsBtn");
       await page.screenshot({ path: path.join(OUT, `settings-${scheme}-${w}x${h}.png`), fullPage: true });
       assert.ok(await page.evaluate(() => document.fonts.check("700 30px 'Space Grotesk'")), "Space Grotesk loaded");
@@ -338,6 +348,106 @@ const SUITES = {
     // Survives a reload.
     await page.reload();
     assert.deepEqual(await page.locator("#pantryList .group h2").allTextContents(), ["Fresh 2", "Freezer 1", "Pantry 1"]);
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  },
+
+  async recipes() {
+    const { ctx, page } = await newPage();
+    await setUp(page, { settings: { setupDone: true, children: [{ age: 2 }], allergies: ["milk"] }, pantry: [{ foodId: "rice", status: "have", staple: false }, { foodId: "cod", status: "low", staple: false }] });
+    await page.goto(BASE + "#recipes");
+    const data = () => page.evaluate(() => JSON.parse(localStorage.getItem("meal-planner-data")));
+    // The starter set (REC-1), searchable by name or ingredient.
+    assert.equal(await page.locator("#recipeCount").innerText(), "27 dinners");
+    await page.fill("#recipeSearch", "salmon");
+    assert.deepEqual(await page.locator("#recipeList .row b").allInnerTexts(), ["Teriyaki salmon, rice & green beans"]);
+    await page.fill("#recipeSearch", "lentils");
+    assert.equal(await page.locator("#recipeList .row").count(), 1);
+    await page.fill("#recipeSearch", "");
+    // Household rules mark recipes that break them (milk allergy).
+    assert.match(await page.locator("#recipeList .item", { hasText: "Mac & cheese" }).innerText(), /Breaks your rules/);
+    // A recipe page: facts, parts, toddler notes, pantry status, steps (REC-3, REC-5, REC-7).
+    await page.click('#recipeList [data-param="crispyFish"]');
+    assert.ok(await visible(page, "scr-recipe")); assert.ok(page.url().endsWith("#recipe/crispyFish"));
+    assert.equal(await page.locator("#h-recipe").innerText(), "Crispy baked fish with rice & peas");
+    const body = await page.locator("#recipeBody").innerText();
+    assert.match(body, /Protein\s+Cod/); assert.match(body, /Starch\s+Long-grain white rice/); assert.match(body, /Vegetable\s+Frozen peas/);
+    assert.match(body, /For the toddler[\s\S]*Flake and check for bones/);
+    assert.match(body, /Contains milk \(butter\)\. The planner won't pick this dinner/);
+    assert.match(await page.locator("#recipeBody .ings").innerText(), /1 1\/2 cups long-grain rice\s+Have/);
+    assert.match(await page.locator("#recipeBody .ings").innerText(), /1 lb cod fillets\s+Low/);
+    // Rating (REC-8).
+    await page.click('[data-act="rate"][data-v="fav"]');
+    assert.equal((await data()).ratings.crispyFish, "fav");
+    await page.click("#scr-recipe [data-back]");
+    assert.ok(await visible(page, "scr-recipes"));
+    await page.click('[data-act="rfilter"][data-v="fav"]');
+    assert.deepEqual(await page.locator("#recipeList .row b").allInnerTexts(), ["Crispy baked fish with rice & peas"]);
+    await page.click('[data-act="rfilter"][data-v="own"]');
+    assert.match(await page.locator("#recipeEmptyTitle").innerText(), /No recipes of your own/);
+    await page.click('[data-act="rfilter"][data-v="all"]');
+    // Editing a starter keeps the family's version; going back to the original removes it (REC-2).
+    await page.click('#recipeList [data-param="friedRice"]');
+    await page.click('#recipeBody [data-go="edit"]');
+    assert.ok(await visible(page, "scr-edit")); assert.ok(!(await visible(page, "tabbar")));
+    await page.fill('[data-input="ed"][data-k="name"]', "Our fried rice");
+    await page.click('[data-act="ed-save"]');
+    assert.ok(await visible(page, "scr-recipe"));
+    assert.equal(await page.locator("#h-recipe").innerText(), "Our fried rice");
+    let d = await data();
+    assert.equal(d.recipes.length, 1); assert.equal(d.recipes[0].id, "friedRice"); assert.equal(d.recipes[0].replaces, "friedRice");
+    await page.click('[data-act="r-revert"]'); await page.click("#confirmYes");
+    await page.waitForFunction(() => document.getElementById("h-recipe").textContent === "Veggie fried rice with egg");
+    assert.equal((await data()).recipes.length, 0);
+    await page.click("#scr-recipe [data-back]");
+    // A new recipe: checked in plain words, then saved (REC-2, REC-3, REC-5, REC-6).
+    await page.click('#scr-recipes [data-go="edit"]');
+    assert.equal(await page.locator("#h-edit").innerText(), "New recipe");
+    await page.click('[data-act="ed-save"]');
+    assert.match(await page.locator("#edErrs").innerText(), /Give the recipe a name[\s\S]*Add at least one ingredient/);
+    await page.fill('[data-input="ed"][data-k="name"]', "Bean quesadillas");
+    await page.fill('[data-input="ed"][data-k="minutes"]', "15");
+    for (const [q, id, amt] of [["black be", "blackBeans", "1 can"], ["flour tort", "flourTortilla", "8"], ["red bell", "redPepper", "1"]]) {
+      await page.fill("#edFind", q);
+      await page.click(`#edSugg [data-id="${id}"]`);
+      await page.keyboard.type(amt);
+    }
+    await page.fill("#edFind", "Smoked hot salsa");
+    await page.click('[data-act="ed-new"]');
+    await page.click('[data-act="ed-new-alg"][data-v="milk"]');
+    await page.click('[data-act="ed-new-save"]');
+    await page.selectOption('[data-k="protein"]', "blackBeans");
+    await page.selectOption('[data-k="starch"]', "flourTortilla");
+    await page.selectOption('[data-k="veg"]', "redPepper");
+    await page.check('[data-change="ed-left"]');
+    await page.fill('[data-input="ed"][data-k="steps"]', "Fill the tortillas.\nCook 3 minutes a side.");
+    await page.fill('[data-input="ed"][data-k="toddler"]', "Cut into strips.");
+    await page.click('[data-act="ed-save"]');
+    await page.waitForFunction(() => !document.getElementById("scr-recipe").hidden && document.getElementById("h-recipe").textContent === "Bean quesadillas");
+    d = await data();
+    const mine = d.recipes.find(r => r.name === "Bean quesadillas");
+    assert.equal(mine.minutes, 15); assert.equal(mine.kind, "beans"); assert.equal(mine.leftovers, true);
+    assert.deepEqual(mine.ingredients.slice(0, 3).map(i => [i.foodId, i.amount]), [["blackBeans", "1 can"], ["flourTortilla", "8"], ["redPepper", "1"]]);
+    assert.deepEqual(d.customFoods[0].allergens, ["milk"]);
+    assert.match(await page.locator("#recipeBody").innerText(), /Contains milk \(smoked hot salsa\)/);
+    // Back from the new recipe goes to the list, not the editor.
+    await page.click("#scr-recipe [data-back]");
+    assert.ok(await visible(page, "scr-recipes"));
+    assert.equal(await page.locator("#recipeCount").innerText(), "28 dinners");
+    // A tab from a stacked page leaves it; a reload on a recipe opens it over Recipes.
+    await page.click('#recipeList [data-param="meatloaf"]');
+    await page.click('[data-tab="pantry"]');
+    await page.waitForFunction(() => !document.getElementById("scr-pantry").hidden);
+    await page.goto(BASE + "#recipe/potRoast"); await page.reload();
+    assert.equal(await page.locator("#h-recipe").innerText(), "Slow-cooker pot roast with potatoes & carrots");
+    assert.match(await page.locator("#recipeFacts").innerText(), /Ready in 8 hours/);
+    await page.click("#scr-recipe [data-back]");
+    await page.waitForFunction(() => !document.getElementById("scr-recipes").hidden);
+    // Delete your own recipe.
+    await page.click('#recipeList .row:has-text("Bean quesadillas")');
+    await page.click('[data-act="r-delete"]'); await page.click("#confirmYes");
+    await page.waitForFunction(() => !document.getElementById("scr-recipes").hidden);
+    assert.equal((await data()).recipes.length, 0);
     assert.deepEqual(page.errors, []);
     await ctx.close();
   },

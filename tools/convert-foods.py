@@ -33,6 +33,11 @@ CANNED = {
     "maple", "jam", "lemonJuice", "limeJuice",
 }
 
+# Foods the old catalog lacked, added by hand (the old orzo recipe used elbow macaroni instead).
+EXTRA_FOODS = [
+    {"id": "orzo", "name": "Orzo", "spot": "pantry", "aisle": "dry", "allergens": ["wheat"]},
+]
+
 ALLERGENS = {"milk", "egg", "fish", "shellfish", "peanut", "treeNut", "wheat", "soy", "sesame"}
 
 
@@ -87,6 +92,7 @@ def convert(cat):
             if hz == "avoid" and f.get("avoidUnderAge") not in (None, 4):
                 item["avoidAge"] = f["avoidUnderAge"]
         out.append(item)
+    out.extend(EXTRA_FOODS)
     return out
 
 

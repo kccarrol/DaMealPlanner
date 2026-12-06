@@ -11,12 +11,12 @@ const MP = window.MP;
 
 /* ========== Start-up checks ========== */
 // Must match <meta name="app-version"> in index.html and the cache name in sw.js.
-const APP_VERSION = "2";
+const APP_VERSION = "3";
 {
   const page = document.querySelector('meta[name="app-version"]');
   if (!page || page.content !== APP_VERSION) throw new Error(`index.html and app.js are from different versions (${page ? page.content : "older"} and ${APP_VERSION}).`);
   // Each helper file must have loaded; name the first one that didn't.
-  const need = { "foodList.js": "FOOD_LIST", "foods.js": "createFoods", "store.js": "createStore", "pantry.js": "addItem" };
+  const need = { "foodList.js": "FOOD_LIST", "foods.js": "createFoods", "store.js": "createStore", "pantry.js": "addItem", "starterRecipes.js": "STARTER_RECIPES", "recipes.js": "allRecipes" };
   for (const f in need) if (!MP || !MP[need[f]]) throw new Error(`The file ${f} is missing or out of date.`);
 }
 
@@ -63,67 +63,74 @@ const persisted = (navigator.storage && navigator.storage.persist) ? navigator.s
 
 /* ========== Pages and navigation ========== */
 // Tabs replace each other, so the phone's back gesture leaves the app rather than walking the tabs.
-// Settings and Common foods sit on top of a tab: Back (or the back gesture) returns to that tab.
+// OVER pages (Settings, Common foods, a recipe, the recipe editor) stack on top of a tab: Back (or
+// the back gesture) returns one step. A page can carry one value in the address: #recipe/meatloaf.
 // First-time setup (SET-6) shows until it's finished, with no tabs.
 const TABS = ["plan", "shop", "pantry", "recipes"];
-const OVER = ["settings", "pick"];
+const OVER = ["settings", "pick", "recipe", "edit"];
 const PAGES = [...TABS, ...OVER, "setup"];
-const TITLES = { plan: "This week", shop: "Shopping list", pantry: "Pantry", recipes: "Recipes", settings: "Settings", pick: "Common foods", setup: "Welcome" };
-let page = "plan";
-const pageFromHash = () => {
-  if (!S.settings.setupDone) return "setup";
-  const h = location.hash.slice(1);
-  return PAGES.includes(h) && h !== "setup" ? h : "plan";
+const NO_TABS = ["setup", "pick", "edit"];
+const TITLES = { plan: "This week", shop: "Shopping list", pantry: "Pantry", recipes: "Recipes", settings: "Settings", pick: "Common foods",
+  recipe: "Recipe", edit: "Edit recipe", setup: "Welcome" };
+let page = "plan", param = "";
+const parseHash = () => {
+  if (!S.settings.setupDone) return { name: "setup", param: "" };
+  const [h, ...rest] = decodeURIComponent(location.hash.slice(1)).split("/");
+  return PAGES.includes(h) && h !== "setup" ? { name: h, param: rest.join("/") } : { name: "plan", param: "" };
 };
+const hashOf = (name, p) => name === "plan" || name === "setup" ? location.pathname : "#" + name + (p ? "/" + encodeURIComponent(p) : "");
+const depth = () => (history.state && history.state.depth) || 0;
+const fromTab = () => (history.state && history.state.from) || "plan";
 
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
-function showPage(name, focus = true) {
-  page = name;
-  for (const p of PAGES) $("scr-" + p).hidden = p !== name;
-  const under = OVER.includes(name) ? ((history.state && history.state.from) || "plan") : name;
+function showPage(name, p = "", focus = true) {
+  page = name; param = p;
+  for (const x of PAGES) $("scr-" + x).hidden = x !== name;
+  const under = OVER.includes(name) ? fromTab() : name;
   document.querySelectorAll("[data-tab]").forEach(t => {
     if (t.dataset.tab === under) t.setAttribute("aria-current", "page"); else t.removeAttribute("aria-current");
   });
-  const tabs = name !== "setup" && name !== "pick";
+  const tabs = !NO_TABS.includes(name);
   $("tabbar").hidden = !tabs; document.body.classList.toggle("no-tabs", !tabs);
   $("settingsBtn").hidden = !TABS.includes(name);
   document.title = name === "plan" ? "Meal Planner" : `${TITLES[name]} · Meal Planner`;
-  window.scrollTo(0, 0);
-  if (ENTER[name]) ENTER[name]();
+  window.scrollTo(0, (history.state && history.state.scroll) || 0);
+  if (ENTER[name]) ENTER[name](p);
   const h1 = $("scr-" + name).querySelector("h1");
   if (focus && h1) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }
 }
-function go(name) {
+function go(name, p = "") {
   if (OVER.includes(name)) {
-    if (page === name) return;
-    const from = TABS.includes(page) ? page : ((history.state && history.state.from) || "plan");
-    if (OVER.includes(page)) history.replaceState({ page: name, from }, "", "#" + name);
-    else history.pushState({ page: name, from }, "", "#" + name);
+    if (page === name && param === p) return;
+    if (history.state) history.replaceState(Object.assign({}, history.state, { scroll: window.scrollY }), "");
+    const from = TABS.includes(page) ? page : fromTab();
+    history.pushState({ page: name, param: p, from, depth: depth() + 1 }, "", hashOf(name, p));
   } else {
-    history.replaceState({ page: name }, "", name === "plan" || name === "setup" ? location.pathname : "#" + name);
+    history.replaceState({ page: name, depth: 0 }, "", hashOf(name, p));
   }
-  showPage(name);
+  showPage(name, p);
 }
 function back() {
-  if (history.state && history.state.from) history.back();
-  else go("plan");
+  if (depth() > 0) history.back();
+  else go(TABS.includes(page) ? page : "plan");
 }
-window.addEventListener("popstate", () => showPage(pageFromHash()));
+// Leave every stacked page at once, then run `then` (used when a tab is tapped from a stacked page).
+function unwind(then) {
+  const d = depth();
+  if (!d) { then(); return; }
+  window.addEventListener("popstate", () => then(), { once: true });
+  history.go(-d);
+}
+window.addEventListener("popstate", () => {
+  const st = history.state;
+  if (st && st.page && PAGES.includes(st.page) && S.settings.setupDone) showPage(st.page, st.param || "");
+  else { const h = parseHash(); showPage(h.name, h.param); }
+});
 document.addEventListener("click", e => {
   const g = e.target.closest("[data-go]");
-  if (g) { go(g.dataset.go); return; }
+  if (g) { go(g.dataset.go, g.dataset.param || ""); return; }
   const t = e.target.closest("[data-tab]");
-  if (t) {
-    // From Settings, a tab leaves Settings: drop it from history first so Back doesn't return to it.
-    if (OVER.includes(page) && history.state && history.state.from) {
-      const name = t.dataset.tab;
-      window.addEventListener("popstate", () => go(name), { once: true });
-      history.back();
-      return;
-    }
-    go(t.dataset.tab);
-    return;
-  }
+  if (t) { const name = t.dataset.tab; unwind(() => go(name)); return; }
   if (e.target.closest("[data-back]")) { back(); return; }
   const a = e.target.closest("[data-act]");
   if (a && ACT[a.dataset.act]) ACT[a.dataset.act](a, e);
@@ -141,6 +148,9 @@ document.addEventListener("change", e => {
 const ACT = {};
 const INPUT = {};
 const ENTER = {
+  recipes: drawRecipes,
+  recipe: drawRecipe,
+  edit: enterEdit,
   pantry: drawPantry,
   pick: () => drawPicker($("pickBody")),
   setup: drawSetup,
@@ -445,6 +455,213 @@ ACT["new-save"] = () => {
   addDone(`Added ${food.name}`);
 };
 
+/* ========== Recipes (REC-1 to REC-9) ========== */
+const recipeList = () => MP.allRecipes(MP.STARTER_RECIPES, S.recipes);
+const recipeById = id => recipeList().find(r => r.id === id);
+const lower = s => s.charAt(0).toLowerCase() + s.slice(1);
+const ingText = i => i.as || lower(nameOf(i.foodId));
+let recipeFilter = "all";
+
+function recipeMeta(r) {
+  return [`${r.minutes} min`, `Serves ${r.servings}`, r.leftovers ? "Leftovers" : ""].filter(Boolean).join(" · ");
+}
+function drawRecipes() {
+  const q = MP.normName($("recipeSearch").value);
+  document.querySelectorAll("[data-act=rfilter]").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === recipeFilter));
+  let list = recipeList();
+  if (recipeFilter === "fav") list = list.filter(r => MP.ratingOf(S.ratings, r.id) === "fav");
+  if (recipeFilter === "own") list = list.filter(r => r.own);
+  if (q) list = list.filter(r => MP.normName(r.name).includes(q) || r.ingredients.some(i => MP.normName(nameOf(i.foodId)).includes(q)));
+  list.sort((a, b) => a.name.localeCompare(b.name));
+  $("recipeCount").textContent = plural(list.length, "dinner");
+  $("recipeList").hidden = !list.length;
+  $("recipeEmpty").hidden = !!list.length;
+  if (!list.length) {
+    $("recipeEmptyTitle").textContent = q ? "No dinners match" : recipeFilter === "fav" ? "No favorites yet" : "No recipes of your own yet";
+    $("recipeEmptyText").textContent = q ? "Try another word, or clear the search." : recipeFilter === "fav"
+      ? "Open a recipe and mark it Favorite. The planner picks favorites more often." : "Tap Add recipe to add a dinner your family makes.";
+  }
+  $("recipeList").innerHTML = list.map(r => {
+    const rate = MP.ratingOf(S.ratings, r.id);
+    const sf = MP.safety(r, foods, S.settings);
+    const chips = [sf.blocked || sf.noSafePrep ? `<span class="chip warn">${sf.noSafePrep && !sf.blocked ? "Not safe for under-4s" : "Breaks your rules"}</span>` : "",
+      rate === "fav" ? `<span class="chip ok">Favorite</span>` : rate === "no" ? `<span class="chip fact">Don't plan</span>` : ""].join("");
+    return `<div class="item"><button class="row" type="button" data-go="recipe" data-param="${esc(r.id)}"><b>${esc(r.name)}</b><span>${recipeMeta(r)}${r.own ? (r.replaces ? " · Your version" : " · Yours") : ""}</span></button>${chips ? `<span class="side">${chips}</span>` : ""}</div>`;
+  }).join("");
+}
+INPUT.rsearch = () => drawRecipes();
+ACT.rfilter = a => { recipeFilter = a.dataset.v; drawRecipes(); };
+
+function drawRecipe(id) {
+  const r = recipeById(id);
+  if (!r) { $("h-recipe").textContent = "Recipe not found"; $("recipeFacts").innerHTML = ""; $("recipeBody").innerHTML = `<p class="muted">It may have been deleted.</p>`; return; }
+  const rate = MP.ratingOf(S.ratings, r.id);
+  const sf = MP.safety(r, foods, S.settings);
+  const pantry = new Map(S.pantry.map(i => [i.foodId, i.status]));
+  const part = fid => fid ? esc(nameOf(fid)) : "None. The planner adds a simple side.";
+  $("h-recipe").textContent = r.name;
+  document.title = `${r.name} · Meal Planner`;
+  $("recipeFacts").innerHTML = [`<span class="chip fact">${r.minutes} min hands-on</span>`, r.totalMin && r.totalMin > r.minutes ? `<span class="chip fact">Ready in ${r.totalMin >= 120 ? Math.round(r.totalMin / 60) + " hours" : r.totalMin + " min"}</span>` : "",
+    `<span class="chip fact">Serves ${r.servings}</span>`, r.leftovers ? `<span class="chip info">Good for leftovers</span>` : ""].join("");
+  const warn = [];
+  if (sf.blocked) warn.push(`<p class="note warn">${esc(sf.blocked)}. The planner won't pick this dinner.</p>`);
+  if (sf.noSafePrep) warn.push(`<p class="note warn">Has a food that isn't safe for your youngest, and there's no safe way to prepare it. The planner won't pick this dinner.</p>`);
+  if (sf.leaveOut.length) warn.push(`<p class="note info">Leave out the ${sf.leaveOut.map(f => esc(lower(nameOf(f)))).join(" and ")}: ${esc(lower(MP.blockedBy(foods.byId(sf.leaveOut[0]), S.settings)))}.</p>`);
+  const toddler = MP.hasToddler(S.settings) && (r.toddler || sf.hazards.length) ? `<div class="card"><h2>For the toddler</h2>
+    ${r.toddler ? `<p>${esc(r.toddler)}</p>` : ""}
+    ${sf.hazards.length ? `<dl class="parts">${sf.hazards.map(h => `<dt>${esc(nameOf(h.foodId))}</dt><dd>${esc(cap(h.note))}</dd>`).join("")}</dl>` : ""}</div>` : "";
+  $("recipeBody").innerHTML = warn.join("") + `
+    <div class="field"><span class="lbl">How do you like it?</span><div class="seg" role="group" aria-label="Rating">${MP.RATINGS.map(x => `<button type="button" data-act="rate" data-v="${x.id}" aria-pressed="${rate === x.id}">${x.label}</button>`).join("")}</div>
+      <span class="hint">${rate === "fav" ? "The planner picks favorites more often." : rate === "no" ? "The planner never picks this one. You can still choose it yourself." : "Favorites are picked more often; Don't plan is never picked."}</span></div>
+    <div class="card"><h2>On the plate</h2><dl class="parts"><dt>Protein</dt><dd>${part(r.protein)}</dd><dt>Starch</dt><dd>${part(r.starch)}</dd><dt>Vegetable</dt><dd>${part(r.veg)}</dd></dl></div>
+    ${toddler}
+    <div class="card"><h2>Ingredients</h2><ul class="ings">${r.ingredients.map(i => {
+      const st = pantry.get(i.foodId);
+      return `<li><span>${i.amount ? `<b>${esc(i.amount)}</b> ` : ""}${esc(ingText(i))}${i.optional ? ` <span class="muted">(optional)</span>` : ""}</span>${st ? `<span class="chip ${st === "have" ? "ok" : "warn"}">${MP.STATUS_LABEL[st]}</span>` : ""}</li>`;
+    }).join("")}</ul></div>
+    ${r.steps.length ? `<div class="card"><h2>Steps</h2><ol class="method">${r.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol></div>` : ""}
+    <div class="btns"><button class="btn" type="button" data-go="edit" data-param="${esc(r.id)}">Edit recipe</button>
+      ${r.own && !r.replaces ? `<button class="btn" type="button" data-act="r-delete">Delete recipe</button>` : ""}
+      ${r.replaces ? `<button class="btn" type="button" data-act="r-revert">Go back to the original</button>` : ""}</div>
+    ${r.replaces ? `<p class="hint muted">This is your version of a starter recipe.</p>` : ""}`;
+}
+ACT.rate = a => keepFocus(a, () => {
+  if (a.dataset.v === "ok") delete S.ratings[param]; else S.ratings[param] = a.dataset.v;
+  save(); drawRecipe(param);
+});
+ACT["r-delete"] = async () => {
+  const r = recipeById(param);
+  if (!(await confirmBox("Delete this recipe?", `${r.name} will be removed from this phone. This can't be undone.`, "Delete"))) return;
+  S.recipes = S.recipes.filter(x => x.id !== r.id); delete S.ratings[r.id]; save();
+  toast(`Deleted ${r.name}`); back();
+};
+ACT["r-revert"] = async () => {
+  const r = recipeById(param);
+  if (!(await confirmBox("Go back to the original?", "Your changes to this recipe will be removed. Its rating is kept.", "Use the original"))) return;
+  S.recipes = S.recipes.filter(x => x.id !== r.id); save(); drawRecipe(param); toast("Back to the original");
+};
+
+// The editor works on a draft; nothing is saved until Save recipe (REC-2, REC-3, REC-5, REC-6, REC-7).
+let draft = null, draftKey = null, edNew = null;
+function enterEdit(p) {
+  if (draftKey !== p || !draft) {
+    const r = p !== "new" && recipeById(p);
+    if (r) {
+      draft = JSON.parse(JSON.stringify(r));
+      draft.steps = r.steps.join("\n");
+      if (!r.own) { draft.replaces = r.id; }
+    } else {
+      draft = { id: MP.newRecipeId(), name: "", minutes: 30, servings: 4, ingredients: [], steps: "", protein: "", starch: "", veg: "", leftovers: false, toddler: "" };
+    }
+    draftKey = p; edNew = null;
+  }
+  $("h-edit").textContent = p === "new" ? "New recipe" : draft.replaces ? "Edit your version" : "Edit recipe";
+  drawEdit();
+}
+function drawEdit() {
+  const d = draft;
+  $("editBody").innerHTML = `
+    <ul class="errs" id="edErrs" role="alert"></ul>
+    ${d.replaces && !S.recipes.some(x => x.id === d.id) ? `<p class="note info">This is a starter recipe. Saving keeps your version; you can go back to the original any time.</p>` : ""}
+    <div class="card">
+      <label class="field"><span class="lbl">Name</span><input class="text" data-input="ed" data-k="name" value="${esc(d.name)}" maxlength="80" placeholder="Like Chicken quesadillas" autocomplete="off"></label>
+      <div class="two">
+        <label class="field"><span class="lbl">Hands-on minutes</span><input class="text" type="number" inputmode="numeric" min="1" max="600" data-input="ed" data-k="minutes" value="${esc(d.minutes)}"></label>
+        <label class="field"><span class="lbl">Servings</span><input class="text" type="number" inputmode="numeric" min="1" max="24" data-input="ed" data-k="servings" value="${esc(d.servings)}"></label>
+      </div>
+      <span class="hint muted">Write it for your household, about 4 servings. Amounts are shown as you write them, never scaled.</span>
+    </div>
+    <div class="card"><h2>Ingredients</h2><div id="edIngs"></div>
+      <label class="field"><span class="lbl">Add an ingredient</span><input class="text" type="search" id="edFind" data-input="ed-find" placeholder="Type a food, like rice" autocomplete="off"></label>
+      <div class="sugg" id="edSugg"></div><div id="edNew"></div>
+    </div>
+    <div class="card"><h2>On the plate</h2><div id="edParts" class="page"></div>
+      <label class="switch"><span><b>Good for leftovers</b><br><small class="muted">The plan cooks double and covers the next day's lunch.</small></span><input type="checkbox" data-change="ed-left" ${d.leftovers ? "checked" : ""}></label>
+    </div>
+    <div class="card">
+      <label class="field"><span class="lbl">Steps</span><span class="hint">One step per line.</span><textarea class="text" data-input="ed" data-k="steps" rows="5">${esc(d.steps)}</textarea></label>
+      <label class="field"><span class="lbl">Toddler prep notes</span><span class="hint">For example: set aside a portion before adding chili.</span><textarea class="text" data-input="ed" data-k="toddler" rows="2">${esc(d.toddler || "")}</textarea></label>
+    </div>`;
+  drawEdIngs(); drawEdParts();
+}
+function drawEdIngs() {
+  $("edIngs").innerHTML = draft.ingredients.length ? draft.ingredients.map((i, n) => `<div class="edrow">
+      <b>${esc(nameOf(i.foodId))}${i.optional ? ` <span class="muted">(optional)</span>` : ""}</b>
+      <input class="text" data-input="ed-amt" data-i="${n}" value="${esc(i.amount || "")}" placeholder="Amount" aria-label="Amount of ${esc(nameOf(i.foodId))}" autocomplete="off">
+      <button class="iconbtn" type="button" data-act="ed-rm" data-i="${n}" aria-label="Remove ${esc(nameOf(i.foodId))}">×</button></div>`).join("")
+    : `<p class="hint muted">No ingredients yet.</p>`;
+}
+function drawEdParts() {
+  const ids = [...new Set(draft.ingredients.map(i => i.foodId))];
+  const opts = (k, none) => `${none ? `<option value="">${none}</option>` : `<option value="">Pick one</option>`}` +
+    ids.map(id => `<option value="${esc(id)}" ${draft[k] === id ? "selected" : ""}>${esc(nameOf(id))}</option>`).join("");
+  for (const k of ["protein", "starch", "veg"]) if (draft[k] && !ids.includes(draft[k])) draft[k] = "";
+  $("edParts").innerHTML = ids.length ? `
+    <label class="field"><span class="lbl">Protein</span><select class="text" data-change="ed-part" data-k="protein">${opts("protein")}</select></label>
+    <label class="field"><span class="lbl">Starch</span><select class="text" data-change="ed-part" data-k="starch">${opts("starch")}</select></label>
+    <label class="field"><span class="lbl">Vegetable</span><select class="text" data-change="ed-part" data-k="veg">${opts("veg", "None (the planner adds a side)")}</select></label>`
+    : `<p class="hint muted">Add ingredients first, then pick the protein, starch and vegetable from them.</p>`;
+}
+INPUT.ed = i => { draft[i.dataset.k] = i.type === "number" ? (i.value === "" ? "" : Number(i.value)) : i.value; };
+INPUT["ed-amt"] = i => { draft.ingredients[+i.dataset.i].amount = i.value; };
+INPUT["ed-left"] = i => { draft.leftovers = i.checked; };
+INPUT["ed-part"] = i => { draft[i.dataset.k] = i.value; };
+ACT["ed-rm"] = a => { draft.ingredients.splice(+a.dataset.i, 1); drawEdIngs(); drawEdParts(); };
+INPUT["ed-find"] = i => {
+  edNew = null; $("edNew").innerHTML = "";
+  const q = i.value;
+  const hits = foods.search(q, { limit: 6, exclude: new Set(draft.ingredients.map(x => x.foodId)) });
+  const exact = foods.all.some(f => MP.normName(f.name) === MP.normName(q));
+  $("edSugg").innerHTML = hits.map(f => {
+    const why = MP.blockedBy(f, S.settings);
+    return `<button type="button" data-act="ed-add" data-id="${esc(f.id)}"><span><b>${esc(f.name)}</b></span>${why ? `<span class="chip warn">${esc(why)}</span>` : ""}</button>`;
+  }).join("") + (q.trim() && !exact ? `<button type="button" class="new" data-act="ed-new">Add “${esc(q.trim())}” as a new food</button>` : "");
+};
+function edAdded(id) {
+  draft.ingredients.push({ foodId: id, amount: "" });
+  edNew = null; $("edNew").innerHTML = ""; $("edFind").value = ""; $("edSugg").innerHTML = "";
+  drawEdIngs(); drawEdParts();
+  const amt = document.querySelector(`#edIngs [data-i="${draft.ingredients.length - 1}"][data-input="ed-amt"]`);
+  if (amt) amt.focus();
+}
+ACT["ed-add"] = a => edAdded(a.dataset.id);
+// A food that isn't on the list: where it's kept and, once, the household's allergens (REC-9).
+function drawEdNew() {
+  const fam = S.settings.allergies;
+  $("edSugg").innerHTML = "";
+  $("edNew").innerHTML = `<div class="card"><h2>New food: ${esc(edNew.name)}</h2>
+    <div class="field"><span class="lbl">Where do you keep it?</span><div class="seg" role="group" aria-label="Kept in">${MP.SPOTS.map(x => `<button type="button" data-act="ed-new-spot" data-v="${x.id}" aria-pressed="${edNew.spot === x.id}">${x.label}</button>`).join("")}</div></div>
+    ${fam.length ? `<div class="field"><span class="lbl">Does it contain any of these?</span><span class="hint">Asked once, so the planner can keep everyone safe.</span>
+      <div class="toggles">${fam.map(x => `<button class="tog" type="button" data-act="ed-new-alg" data-v="${x}" aria-pressed="${edNew.allergens.includes(x)}">${MP.ALLERGENS.find(y => y.id === x).label}</button>`).join("")}</div></div>` : ""}
+    <span class="err" id="edNewErr" role="alert"></span>
+    <div class="btns"><button class="btn primary" type="button" data-act="ed-new-save">Add food</button></div></div>`;
+}
+ACT["ed-new"] = () => { edNew = { name: $("edFind").value.trim(), spot: "pantry", allergens: [] }; drawEdNew(); };
+ACT["ed-new-spot"] = a => { edNew.spot = a.dataset.v; keepFocus(a, drawEdNew); };
+ACT["ed-new-alg"] = a => { const v = a.dataset.v; edNew.allergens = edNew.allergens.includes(v) ? edNew.allergens.filter(x => x !== v) : [...edNew.allergens, v]; keepFocus(a, drawEdNew); };
+ACT["ed-new-save"] = () => {
+  let food;
+  try { food = MP.makeCustomFood(edNew.name, edNew, foods); }
+  catch (e) { $("edNewErr").textContent = e.message; return; }
+  S.customFoods = [...S.customFoods, food]; foods.add(food); save();
+  edAdded(food.id);
+};
+ACT["ed-save"] = () => {
+  const problems = MP.validateRecipe(draft, foods);
+  if (problems.length) {
+    $("edErrs").innerHTML = problems.map(x => `<li>${esc(x)}</li>`).join("");
+    window.scrollTo(0, 0); return;
+  }
+  const r = MP.cleanDraft(draft, foods);
+  const isNew = draftKey === "new";
+  S.recipes = S.recipes.some(x => x.id === r.id) ? S.recipes.map(x => (x.id === r.id ? r : x)) : [...S.recipes, r];
+  if (!save()) return;
+  draft = null; draftKey = null;
+  toast("Recipe saved");
+  if (isNew) { window.addEventListener("popstate", () => go("recipe", r.id), { once: true }); history.back(); }
+  else back();
+};
+
 /* ========== Settings: backup and about ========== */
 function drawSettings() {
   $("backupWhen").textContent = S.lastBackupAt ? `Last backup: ${fmtDay(S.lastBackupAt, { month: "short", day: "numeric", year: "numeric" })}` : "No backup yet";
@@ -501,16 +718,18 @@ if ("serviceWorker" in navigator) {
 }
 $("updBtn").addEventListener("click", () => location.reload());
 
-// Open on the page in the address (a reload keeps you on, say, Pantry). Settings opens over Plan.
+// Open on the page in the address (a reload keeps you on, say, Pantry). A stacked page opens over
+// its tab: a recipe over Recipes, Settings over Plan.
 {
-  const first = pageFromHash();
-  if (OVER.includes(first)) {
-    history.replaceState({ page: "plan" }, "", location.pathname);
-    history.pushState({ page: first, from: "plan" }, "", "#" + first);
+  const { name, param: p } = parseHash();
+  if (OVER.includes(name)) {
+    const tab = name === "recipe" || name === "edit" ? "recipes" : "plan";
+    history.replaceState({ page: tab, depth: 0 }, "", hashOf(tab));
+    history.pushState({ page: name, param: p, from: tab, depth: 1 }, "", hashOf(name, p));
   } else {
-    history.replaceState({ page: first }, "", first === "plan" ? location.pathname : "#" + first);
+    history.replaceState({ page: name, depth: 0 }, "", hashOf(name));
   }
-  showPage(first, false);
+  showPage(name, p, false);
 }
 })();
 

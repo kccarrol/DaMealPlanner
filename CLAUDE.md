@@ -8,8 +8,8 @@ changes in plain language.
 - **Requirements:** "Meal Planner v1 Requirements" (Claude Doc). Requirement ids (PAN-, REC-,
   PLAN-, SHOP-, SET-, APP-) are used in code comments and tests.
 - **Design:** "Meal Planner Theme Kit", design v1.3 (baby blue).
-- **Plan:** `MILESTONES.md` (M0 to M5) and the decisions made so far. M0 (foundation) and M1
-  (setup and pantry) are built.
+- **Plan:** `MILESTONES.md` (M0 to M5) and the decisions made so far. M0 (foundation), M1 (setup
+  and pantry) and M2 (recipes) are built.
 
 ## Rules that matter most
 
@@ -41,7 +41,7 @@ changes in plain language.
 - Unit tests (Node 18+, no installs): `node run-tests.js`.
 - Browser tests (Playwright, headless Chromium): `node tests/browser/run-browser-tests.js`, or
   name suites: `node tests/browser/run-browser-tests.js tabs offline`; `--list` lists them.
-  Suites: startup, tabs, layout, offline, backup, setup, pantry, damaged. Layout screenshots (light and dark at
+  Suites: startup, tabs, layout, offline, backup, setup, pantry, recipes, damaged. Layout screenshots (light and dark at
   360×740, 390×844, 412×915) go to `test-results/`, which git ignores. Needs the `playwright`
   npm package with its Chromium.
 
@@ -50,10 +50,12 @@ changes in plain language.
 | File | What it does |
 |---|---|
 | `index.html` | All markup and CSS (one `<style>` block), the start-up guard script, the script list |
-| `app.js` | Screens, navigation, first-time setup, settings editors, pantry screens and sheets, backup and restore UI, app shell |
-| `foodList.js` | The built-in food list (295 foods, REC-10). Generated once by `tools/convert-foods.py` |
+| `app.js` | Screens, navigation, first-time setup, settings editors, pantry screens and sheets, recipe list, page and editor, backup and restore UI, app shell |
+| `foodList.js` | The built-in food list (296 foods, REC-10). Generated once by `tools/convert-foods.py` |
 | `foods.js` | Aisles, storage spots, allergens, food lookup and name search |
 | `store.js` | Saved data: schema, migrations, load and save, backup files |
+| `starterRecipes.js` | The 27 starter dinners (REC-1). Generated once by `tools/convert-recipes.py` from the old app, with protein, starch and vegetable set by hand |
+| `recipes.js` | Recipe shape, starter/own merge, ratings, safety checks (allergens, foods to avoid, vegetarian, toddler hazards), validation |
 | `pantry.js` | Pantry changes (status, staple, spot), grouping, Running low, custom foods, common foods for setup, household rules (allergies, nut-free, vegetarian, foods to avoid) |
 | `sw.js` | Offline cache: network first (`cache: "no-cache"`), saved copy offline or after 3 s |
 | `manifest.webmanifest`, `icons/` | Install details and icons. `node tools/make-icons.js` re-renders the PNGs from `icons/icon.svg` |
@@ -66,10 +68,12 @@ changes in plain language.
 - Each helper file is a small UMD module: in the browser it adds to `window.MP`, in Node it's
   `require()`-able for the unit tests. Keep them free of DOM access.
 - `app.js` is one wrapped script with sections marked `/* ========== Name ========== */`.
-- **Pages:** plan, shop, pantry, recipes (the four tabs), settings and pick (Common foods), and
-  setup. Each is `<section id="scr-NAME">`. Navigation is hash-based through `go(name)` and
-  `showPage()`. Tabs replace each other in history; `OVER` pages (settings, pick) are pushed on
-  top of the current tab, so Back and the back gesture return to it. Until
+- **Pages:** plan, shop, pantry, recipes (the four tabs); settings, pick (Common foods), recipe
+  and edit (stacked pages); and setup. Each is `<section id="scr-NAME">`. Navigation is
+  hash-based through `go(name, param)` and `showPage()`; a page can carry one value in the
+  address (`#recipe/meatloaf`, `#edit/new`). Tabs replace each other in history; `OVER` pages
+  stack on top of the current tab (`history.state.depth`), so Back and the back gesture return
+  one step, and a tab tapped from a stacked page unwinds them all. Until
   `settings.setupDone`, every address shows the 3-step setup with no tabs. Each page's refresh
   is in `ENTER`.
 - **Events:** one delegated listener each for clicks (`data-act` → `ACT[name]`), typing
@@ -78,6 +82,10 @@ changes in plain language.
 - **Food names:** built-in foods have one name everywhere (PAN-1); only foods the family added
   can be renamed. Custom foods start in the Other aisle and are asked once about the
   household's allergens (REC-9).
+- **Recipes:** starter recipes live in `starterRecipes.js` and never change on the phone. Editing
+  one saves the family's copy in `S.recipes` with the same id and `replaces` set, so ratings and
+  plans keep pointing at it; "Go back to the original" removes the copy. The family's own
+  recipes are in `S.recipes` with `own: true`. Ratings are in `S.ratings` (missing = OK).
 - **State:** `S` in `app.js` is the saved record. Change it, then call `save()`.
 - **Food list:** food ids are the old app's ids (camelCase), so its recipes match by id. Each
   food has a storage spot, an aisle, allergens, a perishable flag and a toddler hazard

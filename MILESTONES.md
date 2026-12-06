@@ -117,7 +117,7 @@ fish sauce). Only foods the family added can be renamed; built-in foods keep one
 everywhere, as PAN-1 asks. Settings has Household, Allergies and diets, Foods to avoid, and
 Shopping and cooking (shopping day, weeknight time).
 
-## M2 Recipes
+## M2 Recipes (built, version 3)
 
 **Goal:** a starter set of dinners and the tools to add and rate the family's own.
 
@@ -141,6 +141,16 @@ Shopping and cooking (shopping day, weeknight time).
 **Tests:** every starter recipe uses only foods on the food list and has a protein and starch;
 allergen detection against household settings; choking-hazard detection; browser suite
 `recipes` (add, edit, rate, delete).
+
+**As built:** the 27 dinners serve 4 to 8 as the old app wrote them (most make 6, which leaves
+leftovers); amounts are shown as written, never scaled. "Orzo" was added to the food list (the
+old orzo recipe pointed at elbow macaroni). One starter, the enchilada bake, has no vegetable,
+so the planner will add a side (PLAN-10). Starter recipes can't be deleted; mark them Don't
+plan instead.
+
+**Open question for M3 (PLAN-7):** most leftover-friendly starters already make 6 servings.
+"Cook double" on those means 12 servings; the planner may need "Cook double" only for dinners
+of 4 servings, and a "Makes leftovers" note for the rest.
 
 ## M3 Planner
 
