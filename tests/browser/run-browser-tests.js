@@ -137,7 +137,16 @@ const SUITES = {
         assert.match(m.font, /^Inter/);
       }
       await page.click('[data-tab="plan"]');
-      await page.screenshot({ path: path.join(OUT, `plan-${scheme}-${w}x${h}.png`) });
+      await page.screenshot({ path: path.join(OUT, `plan-start-${scheme}-${w}x${h}.png`) });
+      await page.click('[data-act="plan-go"]');
+      const pm = await page.evaluate(() => ({ overflow: document.documentElement.scrollWidth > innerWidth,
+        small: [...document.querySelectorAll("#scr-plan button")].filter(b => b.offsetParent).map(b => b.getBoundingClientRect()).filter(r => r.height < 44 || r.width < 44).length }));
+      assert.ok(!pm.overflow, `${scheme} ${w}x${h} planned week: sideways scroll`);
+      assert.equal(pm.small, 0, `${scheme} ${w}x${h} planned week: a button smaller than 44 px`);
+      await page.screenshot({ path: path.join(OUT, `plan-${scheme}-${w}x${h}.png`), fullPage: true });
+      await page.click('#planBody [data-act="swap"]');
+      await page.screenshot({ path: path.join(OUT, `swap-${scheme}-${w}x${h}.png`) });
+      await page.click('#swapDlg [data-act="sheet-close"]');
       await page.click('[data-tab="pantry"]');
       await page.screenshot({ path: path.join(OUT, `pantry-${scheme}-${w}x${h}.png`) });
       await page.click('[data-tab="recipes"]');
@@ -254,7 +263,8 @@ const SUITES = {
     for (const id of ["rice", "onion", "peas", "cumin"]) await page.click(`#setupPick [data-act="pick"][data-id="${id}"]`);
     await page.click('#setupPick [data-act="pick"][data-id="cumin"]');   // changed my mind
     await next();
-    assert.ok(await visible(page, "scr-pantry"), "setup ends on Pantry");
+    assert.ok(await visible(page, "scr-plan"), "setup ends on Plan (SET-6)");
+    assert.equal(await page.locator('#planBody [data-act="plan-go"]').innerText(), "Plan my week");
     assert.ok(await visible(page, "tabbar"));
     const d = await page.evaluate(() => JSON.parse(localStorage.getItem("meal-planner-data")));
     assert.equal(d.settings.setupDone, true);
@@ -264,7 +274,7 @@ const SUITES = {
     assert.deepEqual(d.pantry.map(i => i.foodId).sort(), ["onion", "peas", "rice"]);
     // A reload doesn't show setup again; Settings shows the same choices.
     await page.reload();
-    assert.ok(await visible(page, "scr-pantry"));
+    assert.ok(await visible(page, "scr-plan"));
     await page.click("#settingsBtn");
     assert.equal(await page.locator('#setAllergies [data-act="nutfree"]').getAttribute("aria-pressed"), "true");
     await page.click('#setWeek [data-act="wkmax"][data-d="-1"]');
@@ -448,6 +458,79 @@ const SUITES = {
     await page.click('[data-act="r-delete"]'); await page.click("#confirmYes");
     await page.waitForFunction(() => !document.getElementById("scr-recipes").hidden);
     assert.equal((await data()).recipes.length, 0);
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  },
+
+  // M3: the Plan screen (PLAN-1 to PLAN-13).
+  async plan() {
+    const { ctx, page } = await newPage();
+    await setUp(page, { settings: { setupDone: true, children: [{ age: 2 }], allergies: ["fish"], avoid: ["mushrooms"], shopDay: 6, weeknightMax: 45 },
+      pantry: [{ foodId: "rice", status: "have", staple: true }, { foodId: "chickenThighs", status: "have", staple: false }],
+      ratings: { meatloaf: "no" } });
+    await page.goto(BASE);
+    const data = () => page.evaluate(() => JSON.parse(localStorage.getItem("meal-planner-data")));
+    // One tap plans the week (PLAN-12); the summary shows dinners and foods to buy (PLAN-13).
+    await page.click('[data-act="plan-go"]');
+    assert.match(await page.locator("#planBody .hero").innerText(), /7\s*dinners[\s\S]*\d+\s*foods? to buy/);
+    let d = await data();
+    assert.equal(d.plan.nights.length, 7);
+    assert.equal(new Date(d.plan.start + "T12:00:00").getDay(), 6, "week starts on the shopping day");
+    const ids = d.plan.nights.map(n => n.recipeId);
+    assert.equal(new Set(ids).size, 7, "no dinner twice");
+    assert.ok(!ids.includes("meatloaf"), "Don't plan is respected");
+    assert.ok(!ids.some(id => ["crispyFish", "teriyakiSalmon"].includes(id)), "fish allergy is a hard rule");
+    assert.equal(await page.locator("#planBody .night").count(), 7);
+    // Swap: a few ranked choices with what they change (PLAN-6).
+    await page.click('#planBody .night >> nth=2 >> [data-act="swap"]');
+    const opts = page.locator('#swapBody [data-act="swap-to"]');
+    assert.ok((await opts.count()) >= 3, "at least 3 choices");
+    assert.match(await opts.first().innerText(), /to buy|No extra foods/);
+    const chosen = await opts.first().getAttribute("data-id");
+    await opts.first().click();
+    d = await data();
+    assert.equal(d.plan.nights[2].recipeId, chosen);
+    assert.equal(d.plan.nights[2].picked, true);
+    assert.match(await page.locator("#planBody .night >> nth=2").innerText(), /You picked/);
+    // Shuffle keeps the picks (PLAN-12).
+    await page.click('[data-act="w-shuffle"]');
+    assert.equal((await data()).plan.nights[2].recipeId, chosen);
+    // Not cooking one night, then plan it again with any dinner (PLAN-1).
+    await page.click('#planBody .night >> nth=4 >> [data-act="w-skip"]');
+    assert.equal((await data()).plan.nights[4].skip, true);
+    assert.match(await page.locator("#planBody .hero").innerText(), /6\s*dinners/);
+    await page.click('#planBody .night >> nth=4 >> [data-act="w-unskip"]');
+    await page.click('#swapDlg [data-act="pick-any"]');
+    await page.fill('#swapBody input[type="search"]', "salmon");
+    assert.match(await page.locator("#pickAnyList").innerText(), /Contains fish/);
+    await page.fill('#swapBody input[type="search"]', "pot roast");
+    await page.click('#pickAnyList [data-id="potRoast"]');
+    d = await data();
+    assert.equal(d.plan.nights[4].recipeId, "potRoast"); assert.equal(d.plan.nights[4].skip, false);
+    // The dinner opens its recipe, and Back returns to the plan.
+    await page.click('#planBody .night >> nth=4 >> .dish');
+    assert.ok(await visible(page, "scr-recipe"));
+    await page.click("#scr-recipe [data-back]");
+    await page.waitForFunction(() => !document.getElementById("scr-plan").hidden);
+    // Confirm the week; it stays after a reload.
+    await page.click('[data-act="w-confirm"]');
+    assert.equal((await data()).plan.confirmed, true);
+    await page.reload();
+    assert.match(await page.locator("#planBody").innerText(), /Week confirmed/);
+    // Start over, then choose dinners first and let the app fill the rest.
+    await page.click('[data-act="w-restart"]'); await page.click("#confirmYes");
+    await page.locator('[data-act="plan-build"]').click();
+    await page.locator('#planBody [data-change="b-cook"] >> nth=0').uncheck();
+    await page.click('#planBody .night >> nth=1 >> [data-act="pick-dinner"]');
+    await page.fill('#swapBody input[type="search"]', "shakshuka");
+    await page.click('#pickAnyList [data-id="shakshuka"]');
+    assert.match(await page.locator("#planBody .night >> nth=1").innerText(), /Shakshuka/i);
+    await page.click('[data-act="plan-fill"]');
+    d = await data();
+    assert.equal(d.plan.built, true);
+    assert.equal(d.plan.nights[0].skip, true);
+    assert.equal(d.plan.nights[1].recipeId, "shakshuka");
+    assert.ok(d.plan.nights.slice(2).every(n => n.recipeId), "the rest is filled");
     assert.deepEqual(page.errors, []);
     await ctx.close();
   },

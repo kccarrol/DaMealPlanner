@@ -9,7 +9,7 @@ changes in plain language.
   PLAN-, SHOP-, SET-, APP-) are used in code comments and tests.
 - **Design:** "Meal Planner Theme Kit", design v1.3 (baby blue).
 - **Plan:** `MILESTONES.md` (M0 to M5) and the decisions made so far. M0 (foundation), M1 (setup
-  and pantry) and M2 (recipes) are built.
+  and pantry), M2 (recipes) and M3 (planner) are built.
 
 ## Rules that matter most
 
@@ -41,7 +41,7 @@ changes in plain language.
 - Unit tests (Node 18+, no installs): `node run-tests.js`.
 - Browser tests (Playwright, headless Chromium): `node tests/browser/run-browser-tests.js`, or
   name suites: `node tests/browser/run-browser-tests.js tabs offline`; `--list` lists them.
-  Suites: startup, tabs, layout, offline, backup, setup, pantry, recipes, damaged. Layout screenshots (light and dark at
+  Suites: startup, tabs, layout, offline, backup, setup, pantry, recipes, plan, damaged. Layout screenshots (light and dark at
   360×740, 390×844, 412×915) go to `test-results/`, which git ignores. Needs the `playwright`
   npm package with its Chromium.
 
@@ -50,12 +50,13 @@ changes in plain language.
 | File | What it does |
 |---|---|
 | `index.html` | All markup and CSS (one `<style>` block), the start-up guard script, the script list |
-| `app.js` | Screens, navigation, first-time setup, settings editors, pantry screens and sheets, recipe list, page and editor, backup and restore UI, app shell |
+| `app.js` | Screens, navigation, first-time setup, settings editors, pantry screens and sheets, recipe list, page and editor, the Plan screen and its swap sheet, backup and restore UI, app shell |
 | `foodList.js` | The built-in food list (296 foods, REC-10). Generated once by `tools/convert-foods.py` |
 | `foods.js` | Aisles, storage spots, allergens, food lookup and name search |
 | `store.js` | Saved data: schema, migrations, load and save, backup files |
 | `starterRecipes.js` | The 27 starter dinners (REC-1). Generated once by `tools/convert-recipes.py` from the old app, with protein, starch and vegetable set by hand |
 | `recipes.js` | Recipe shape, starter/own merge, ratings, safety checks (allergens, foods to avoid, vegetarian, toddler hazards), validation |
+| `planner.js` | The week planner (PLAN-1 to PLAN-13): week dates, fill, reshuffle, swap choices, skip, reasons, sides, cook double, foods to buy |
 | `pantry.js` | Pantry changes (status, staple, spot), grouping, Running low, custom foods, common foods for setup, household rules (allergies, nut-free, vegetarian, foods to avoid) |
 | `sw.js` | Offline cache: network first (`cache: "no-cache"`), saved copy offline or after 3 s |
 | `manifest.webmanifest`, `icons/` | Install details and icons. `node tools/make-icons.js` re-renders the PNGs from `icons/icon.svg` |
@@ -86,6 +87,10 @@ changes in plain language.
   one saves the family's copy in `S.recipes` with the same id and `replaces` set, so ratings and
   plans keep pointing at it; "Go back to the original" removes the copy. The family's own
   recipes are in `S.recipes` with `own: true`. Ratings are in `S.ratings` (missing = OK).
+- **Plan:** `S.plan` is the week (`start`, `nights: [{date, skip, recipeId, picked, side}]`,
+  `notes`, `confirmed`, `built`). `built: false` while the family is choosing nights and dinners.
+  All planning logic is in `planner.js` and takes one `ctx` (recipes, foods, pantry, settings,
+  ratings); the same `seed` always gives the same week, so tests are repeatable.
 - **State:** `S` in `app.js` is the saved record. Change it, then call `save()`.
 - **Food list:** food ids are the old app's ids (camelCase), so its recipes match by id. Each
   food has a storage spot, an aisle, allergens, a perishable flag and a toddler hazard

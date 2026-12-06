@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Meal Planner</title>
-<meta name="app-version" content="3">
+<meta name="app-version" content="4">
 <meta name="theme-color" content="#EAF4FD" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#11161D" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -200,6 +200,26 @@ select.text { appearance: auto; }
 .sugg button small { color: var(--muted); font-size: 13px; }
 .sugg button .chip { flex: none; }
 .sugg button.new { color: var(--brand-text); font-weight: 600; }
+/* ===== Plan ===== */
+.hero .big { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+.hero .big span { display: grid; font-size: 13px; font-weight: 600; color: var(--on-brand-muted); }
+.hero .big b { font: 700 30px/1.05 var(--font-display); color: var(--on-brand); }
+.hero .btn { background: var(--surface); color: var(--on-brand); border-color: transparent; justify-self: start; }
+.hero .btn.primary { background: var(--on-brand); color: #fff; box-shadow: none; }
+.night { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-card); padding: 14px 16px; display: grid; gap: 8px; }
+.night.skip { background: transparent; box-shadow: none; border-style: dashed; }
+.night .when { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.night .when b { font: 600 13px var(--font-sans); letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.night .dish { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; font: 600 18px/1.2 var(--font-display); color: var(--ink); min-height: 44px; }
+.night .why { font-size: 14px; color: var(--muted); }
+.night .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.night .acts .btn { min-height: 40px; padding: 0 14px; font-size: 14px; }
+.night .acts .btn { min-height: 44px; }
+.opt { min-height: 56px; border: 1px solid var(--line); border-radius: var(--radius-card); background: var(--surface); text-align: left; padding: 12px 14px; cursor: pointer; display: grid; gap: 4px; }
+.opt b { font-weight: 600; }
+.opt small { color: var(--muted); font-size: 13px; }
+.opts { display: grid; gap: 8px; }
+
 /* ===== Recipes ===== */
 .item .side { display: flex; flex-wrap: wrap; gap: 6px; justify-content: end; flex: none; max-width: 45%; }
 .ings { list-style: none; margin: 0; padding: 0; display: grid; }
@@ -225,6 +245,7 @@ textarea.text { min-height: 96px; padding: 12px 14px; line-height: 1.45; resize:
 .foot { position: sticky; bottom: 0; display: flex; gap: 10px; padding: 16px 0 calc(12px + env(safe-area-inset-bottom)); margin: 0 calc(-1 * var(--pad)); padding-inline: var(--pad);
   background: linear-gradient(to bottom, transparent, var(--bg) 35%); }
 .foot .btn { flex: 1; }
+#scr-plan .foot { position: static; background: none; margin: 0; padding: 8px 0 0; }
 .sheet .scroll { max-height: 62vh; overflow-y: auto; display: grid; gap: 14px; padding: 2px; }
 .sheet .head { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
 body.no-tabs { padding-bottom: 0; }
@@ -264,16 +285,8 @@ dialog::backdrop { background: rgb(8 20 32 / 0.45); }
 
 <main>
   <section class="page" id="scr-plan" aria-labelledby="h-plan">
-    <header><h1 id="h-plan">This week</h1></header>
-    <div class="hero">
-      <h2>Dinners, sorted</h2>
-      <p>Pick the dinners you want, and the app fills the other nights with ones that share ingredients with them and with what you have at home.</p>
-    </div>
-    <div class="card empty">
-      <div class="art"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></div>
-      <h2>No plan yet</h2>
-      <p class="muted">Planning your week arrives in a coming update. Your week's dinners will show here.</p>
-    </div>
+    <header><h1 id="h-plan">This week</h1><p class="muted" id="planSub"></p></header>
+    <div id="planBody" class="page"></div>
   </section>
 
   <section class="page" id="scr-shop" aria-labelledby="h-shop" hidden>
@@ -414,6 +427,12 @@ dialog::backdrop { background: rgb(8 20 32 / 0.45); }
     <div class="scroll" id="itemBody"></div>
   </div>
 </dialog>
+<dialog id="swapDlg" aria-labelledby="swapTitle">
+  <div class="sheet">
+    <div class="head"><h2 id="swapTitle"></h2><button class="btn" type="button" data-act="sheet-close">Close</button></div>
+    <div class="scroll" id="swapBody"></div>
+  </div>
+</dialog>
 <dialog id="addDlg" aria-labelledby="addTitle">
   <div class="sheet">
     <div class="head"><h2 id="addTitle">Add food</h2><button class="btn" type="button" data-act="add-close">Done</button></div>
@@ -428,6 +447,7 @@ dialog::backdrop { background: rgb(8 20 32 / 0.45); }
 <script src="pantry.js"></script>
 <script src="starterRecipes.js"></script>
 <script src="recipes.js"></script>
+<script src="planner.js"></script>
 <script src="app.js"></script>
 <script>if (!window.__mp.ok) mpFail("The app's main file (app.js) didn't finish starting. It may be from a different version than index.html.");</script>
 </body>

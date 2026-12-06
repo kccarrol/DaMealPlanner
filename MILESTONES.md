@@ -148,11 +148,7 @@ old orzo recipe pointed at elbow macaroni). One starter, the enchilada bake, has
 so the planner will add a side (PLAN-10). Starter recipes can't be deleted; mark them Don't
 plan instead.
 
-**Open question for M3 (PLAN-7):** most leftover-friendly starters already make 6 servings.
-"Cook double" on those means 12 servings; the planner may need "Cook double" only for dinners
-of 4 servings, and a "Makes leftovers" note for the rest.
-
-## M3 Planner
+## M3 Planner (built, version 4)
 
 **Goal:** "Plan my week" builds a safe, balanced week with as few new foods to buy as possible,
 in under 2 seconds.
@@ -191,6 +187,22 @@ random tie-break gives variety on reshuffle, and tests stay repeatable.
 **Tests:** each PLAN rule gets at least one unit test, plus property checks over many random
 pantries (no allergen ever planned, no repeats, protein cap held, picks unchanged) and a timing
 test of 100 recipes and 300 foods in well under 2 s; browser suite `plan`.
+
+**As built:**
+- The week runs from the shopping day (Settings) for 7 nights. "Plan my week" fills it in one
+  tap; "Choose dinners first" lets the family turn nights off and pick dinners, then "Fill the
+  rest". After that: Swap (5 ranked choices with "N more foods to buy", or "Pick any dinner"
+  with a search), Not cooking, Shuffle the rest (picks stay), Start over and Confirm week.
+- PLAN-7 (decided 6 Dec 2026): only dinners that make fewer than 6 servings say "Cook double"
+  (and get ×2 on the list in M4); dinners that make 6 or more say "Makes leftovers". Either way
+  the next day shows "Lunch: leftover …".
+- "Pick any dinner" lists every recipe, including ones that break a rule, with the reason in
+  orange (PLAN-1). The automatic fill never chooses them.
+- Reasons leave out basics (onion, garlic, oil, salt, pepper, sugar, flour, baking soda and
+  powder, cornstarch) and spices, so they name foods that matter for the shop.
+- A plan is kept until its last night has passed; then the Plan tab offers a new week.
+- Confirm week saves the week; the shopping list from it arrives in M4.
+- Setup now ends on the Plan tab (SET-6).
 
 ## M4 Shopping list
 
@@ -261,6 +273,7 @@ All 57 requirements, each in one milestone (APP-4 and APP-8 are split across two
 | Hosting | Make `DaMealPlanner` public and serve `main` with GitHub Pages | Same as Trail at Home. The share link (SHOP-8) uses the Pages address. Kane changes the visibility in GitHub settings before M0 goes on a phone. |
 | Starter recipes | Import from the old app (`kccarrol/meal-planner`) | See "Data carried over from the old app" below. |
 | Default allergies and diets | None | Settings starts with no allergy rules. The family can add them at setup or later. |
+| Cook double (PLAN-7) | Only dinners making fewer than 6 servings | Larger dinners say "Makes leftovers" instead of doubling to 12+ servings. |
 
 ## Data carried over from the old app
 

@@ -11,12 +11,12 @@ const MP = window.MP;
 
 /* ========== Start-up checks ========== */
 // Must match <meta name="app-version"> in index.html and the cache name in sw.js.
-const APP_VERSION = "3";
+const APP_VERSION = "4";
 {
   const page = document.querySelector('meta[name="app-version"]');
   if (!page || page.content !== APP_VERSION) throw new Error(`index.html and app.js are from different versions (${page ? page.content : "older"} and ${APP_VERSION}).`);
   // Each helper file must have loaded; name the first one that didn't.
-  const need = { "foodList.js": "FOOD_LIST", "foods.js": "createFoods", "store.js": "createStore", "pantry.js": "addItem", "starterRecipes.js": "STARTER_RECIPES", "recipes.js": "allRecipes" };
+  const need = { "foodList.js": "FOOD_LIST", "foods.js": "createFoods", "store.js": "createStore", "pantry.js": "addItem", "starterRecipes.js": "STARTER_RECIPES", "recipes.js": "allRecipes", "planner.js": "planWeek" };
   for (const f in need) if (!MP || !MP[need[f]]) throw new Error(`The file ${f} is missing or out of date.`);
 }
 
@@ -148,6 +148,7 @@ document.addEventListener("change", e => {
 const ACT = {};
 const INPUT = {};
 const ENTER = {
+  plan: drawPlan,
   recipes: drawRecipes,
   recipe: drawRecipe,
   edit: enterEdit,
@@ -314,7 +315,7 @@ ACT["setup-next"] = () => {
   const n = savePicks();
   S.settings.setupDone = true;
   save();
-  go("pantry");
+  go("plan");
   toast(n ? `All set: ${plural(n, "food")} in your pantry` : "All set");
 };
 
@@ -454,6 +455,153 @@ ACT["new-save"] = () => {
   save();
   addDone(`Added ${food.name}`);
 };
+
+/* ========== Plan (PLAN-1 to PLAN-13) ========== */
+// S.plan is the week: { start, seed, nights, notes, confirmed, built }. built is false while the
+// family is still choosing nights and dinners; "Fill the rest" fills it.
+const pad2 = n => String(n).padStart(2, "0");
+const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; };
+const planCtx = () => ({ recipes: recipeList(), foods, pantry: S.pantry, settings: S.settings, ratings: S.ratings });
+const shortDate = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const currentPlan = () => (S.plan && MP.addDays(S.plan.start, 6) >= todayStr() ? S.plan : null);
+const newSeed = () => 1 + Math.floor(Math.random() * 1e9);
+let pickFor = null;   // night index the dinner picker is choosing for
+
+function drawPlan() {
+  const w = currentPlan();
+  const start = w ? w.start : MP.upcomingStart(todayStr(), S.settings.shopDay);
+  $("planSub").textContent = `${MP.dayName(start)} ${shortDate(start)} to ${MP.dayName(MP.addDays(start, 6))} ${shortDate(MP.addDays(start, 6))}`;
+  if (!w) return drawPlanStart(start);
+  if (!w.built) return drawBuilder(w);
+  drawPlanned(w);
+}
+function drawPlanStart(start) {
+  const count = recipeList().length;
+  $("planBody").innerHTML = `<div class="hero">
+      <h2>Plan your dinners</h2>
+      <p>One tap fills the week with dinners that share ingredients and use what you have at home, so the shop is smaller.</p>
+      <div class="btns"><button class="btn primary" type="button" data-act="plan-go">Plan my week</button>
+      <button class="btn" type="button" data-act="plan-build">Choose dinners first</button></div>
+    </div>
+    <p class="hint muted">The week starts on your shopping day, ${MP.DAYS[S.settings.shopDay]}. Change it in Settings. ${plural(count, "recipe")} to choose from.</p>`;
+}
+ACT["plan-go"] = () => {
+  const start = MP.upcomingStart(todayStr(), S.settings.shopDay);
+  S.plan = Object.assign(MP.planWeek(planCtx(), { start, seed: newSeed() }), { built: true });
+  save(); drawPlan();
+};
+ACT["plan-build"] = () => {
+  S.plan = Object.assign(MP.emptyWeek(MP.upcomingStart(todayStr(), S.settings.shopDay)), { built: false });
+  save(); drawPlan();
+};
+
+// Choosing nights and dinners before the fill (the doc's steps 1 and 2).
+function drawBuilder(w) {
+  const picks = w.nights.filter(n => n.recipeId).length, cooking = w.nights.filter(n => !n.skip).length;
+  $("planBody").innerHTML = `<p class="muted">Turn off nights you're eating out or away, and pick any dinners you want. The app fills the rest.</p>` +
+    w.nights.map((n, i) => {
+      const r = n.recipeId && recipeById(n.recipeId);
+      return `<div class="night ${n.skip ? "skip" : ""}"><div class="when"><b>${MP.dayName(n.date)} · ${shortDate(n.date)}</b>
+        <label class="switch"><span class="muted">${n.skip ? "Not cooking" : "Cooking"}</span><input type="checkbox" data-change="b-cook" data-i="${i}" ${n.skip ? "" : "checked"} aria-label="Cooking on ${MP.dayName(n.date)}"></label></div>
+        ${n.skip ? "" : r ? `<div class="acts"><b class="dish" style="min-height:0">${esc(r.name)}</b></div><div class="acts"><button class="btn" type="button" data-act="pick-dinner" data-i="${i}">Change</button><button class="btn" type="button" data-act="b-unpick" data-i="${i}">Let the app choose</button></div>`
+          : `<div class="acts"><button class="btn" type="button" data-act="pick-dinner" data-i="${i}">Pick a dinner</button><span class="hint muted" style="align-self:center">or the app chooses</span></div>`}
+      </div>`;
+    }).join("") +
+    `<div class="foot"><button class="btn" type="button" data-act="plan-cancel">Cancel</button><button class="btn primary" type="button" data-act="plan-fill" ${cooking ? "" : "disabled"}>${picks >= cooking && cooking ? "Done" : "Fill the rest"}</button></div>`;
+}
+INPUT["b-cook"] = i => { S.plan = MP.setSkip(S.plan, +i.dataset.i, !i.checked); save(); keepFocus(i, drawPlan); };
+ACT["b-unpick"] = a => { S.plan = MP.setPick(planCtx(), S.plan, +a.dataset.i, null); save(); drawPlan(); };
+ACT["plan-cancel"] = () => { S.plan = null; save(); drawPlan(); };
+ACT["plan-fill"] = () => {
+  S.plan = Object.assign(MP.reshuffle(planCtx(), S.plan, newSeed()), { built: true });
+  save(); drawPlan(); window.scrollTo(0, 0);
+};
+
+function drawPlanned(w) {
+  const d = MP.describeWeek(planCtx(), w);
+  const notes = (w.notes || []).map(t => `<p class="note warn">${esc(t)}</p>`).join("");
+  $("planBody").innerHTML = `<div class="hero"><div class="big">
+      <span><b>${d.dinners}</b>${d.dinners === 1 ? "dinner" : "dinners"}</span>
+      <span><b>${d.toBuy}</b>${d.toBuy === 1 ? "food to buy" : "foods to buy"}</span></div>
+      <p>${w.confirmed ? "Your week is set. Swap any dinner if plans change." : "Swap any dinner you don't fancy, then confirm the week."}</p>
+    </div>` + notes +
+    d.nights.map((n, i) => {
+      const head = `<div class="when"><b>${n.day} · ${shortDate(n.date)}</b>${n.picked ? `<span class="chip ok">You picked</span>` : ""}</div>`;
+      const lunch = n.lunch ? `<span class="chip fact">Lunch: leftover ${esc(lower(n.lunch))}</span>` : "";
+      if (n.skip) return `<div class="night skip">${head}<p class="why">Not cooking tonight.</p>${lunch ? `<div class="toggles">${lunch}</div>` : ""}
+        <div class="acts"><button class="btn" type="button" data-act="w-unskip" data-i="${i}">Plan a dinner</button></div></div>`;
+      if (!n.recipe) return `<div class="night">${head}${n.warn ? `<p class="note warn">${esc(n.warn)}</p>` : `<p class="why">No dinner fits your rules for this night.</p>`}
+        <div class="acts"><button class="btn primary" type="button" data-act="pick-dinner" data-i="${i}">Pick a dinner</button><button class="btn" type="button" data-act="w-skip" data-i="${i}">Not cooking</button></div></div>`;
+      const chips = [n.cookDouble ? `<span class="chip info">Cook double</span>` : n.makesLeftovers ? `<span class="chip info">Makes leftovers</span>` : "",
+        n.sideName ? `<span class="chip fact">Side: ${esc(lower(n.sideName))}</span>` : "", `<span class="chip fact">${n.recipe.minutes} min</span>`, lunch].filter(Boolean).join("");
+      return `<div class="night">${head}
+        <button class="dish" type="button" data-go="recipe" data-param="${esc(n.recipe.id)}">${esc(n.recipe.name)}</button>
+        <p class="why">${esc(n.reason)}</p>
+        ${n.warn ? `<p class="note warn">${esc(n.warn)}</p>` : ""}
+        <div class="toggles">${chips}</div>
+        <div class="acts"><button class="btn" type="button" data-act="swap" data-i="${i}">Swap</button><button class="btn" type="button" data-act="w-skip" data-i="${i}">Not cooking</button></div></div>`;
+    }).join("") +
+    `<div class="btns"><button class="btn" type="button" data-act="w-shuffle">Shuffle the rest</button><button class="btn" type="button" data-act="w-restart">Start over</button></div>` +
+    (w.confirmed ? `<p class="note info">Week confirmed. Your shopping list arrives in the next update of the app.</p>`
+      : `<div class="foot"><button class="btn primary wide" type="button" data-act="w-confirm">Confirm week</button></div>`);
+}
+const planChanged = () => { save(); drawPlan(); };
+ACT["w-skip"] = a => { S.plan = MP.setSkip(S.plan, +a.dataset.i, true); planChanged(); };
+ACT["w-unskip"] = a => { S.plan = MP.setSkip(S.plan, +a.dataset.i, false); openSwap(+a.dataset.i); planChanged(); };
+ACT["w-shuffle"] = () => {
+  const kept = S.plan.nights.filter(n => n.picked).length;
+  S.plan = MP.reshuffle(planCtx(), S.plan, newSeed()); planChanged();
+  toast(kept ? `Shuffled. Your ${plural(kept, "pick")} stayed.` : "Shuffled");
+};
+ACT["w-restart"] = async () => {
+  if (!(await confirmBox("Start over?", "This week's plan will be cleared. Your recipes and pantry stay as they are.", "Start over"))) return;
+  S.plan = null; planChanged();
+};
+ACT["w-confirm"] = () => { S.plan.confirmed = true; planChanged(); toast("Week confirmed"); };
+
+// Swap sheet: 3 to 5 dinners ranked by overlap, or any dinner (PLAN-6).
+function openSwap(i) {
+  pickFor = i;
+  const n = S.plan.nights[i];
+  const alts = MP.alternatives(planCtx(), S.plan, i, 5);
+  const delta = x => x === 0 ? "No extra foods to buy" : x > 0 ? `${plural(x, "more food")} to buy` : `${plural(-x, "food")} fewer to buy`;
+  $("swapTitle").textContent = `Swap ${MP.dayName(n.date)}'s dinner`;
+  $("swapBody").innerHTML = (alts.length ? `<div class="opts">${alts.map(a => {
+      const r = recipeById(a.recipeId);
+      return `<button class="opt" type="button" data-act="swap-to" data-id="${esc(a.recipeId)}"><b>${esc(r.name)}</b><small>${esc(a.reason)}</small><small>${delta(a.delta)} · ${r.minutes} min</small></button>`;
+    }).join("")}</div>` : `<p class="muted">No other dinner fits this night's rules. You can still pick any dinner.</p>`) +
+    `<button class="btn wide" type="button" data-act="pick-any">Pick any dinner</button>`;
+  if (!$("swapDlg").open) $("swapDlg").showModal();
+}
+ACT.swap = a => openSwap(+a.dataset.i);
+ACT["swap-to"] = a => {
+  S.plan = MP.swap(planCtx(), S.plan, pickFor, a.dataset.id);
+  $("swapDlg").close(); planChanged(); toast(`${MP.dayName(S.plan.nights[pickFor].date)}: ${recipeById(a.dataset.id).name}`);
+};
+ACT["sheet-close"] = () => $("swapDlg").close();
+// Any dinner, with a search; one that breaks a rule can still be picked, with the reason shown (PLAN-1).
+function drawPickAny(q = "") {
+  const used = new Set(S.plan.nights.map(n => n.recipeId).filter(Boolean));
+  const qq = MP.normName(q);
+  const list = recipeList().filter(r => !qq || MP.normName(r.name).includes(qq) || r.ingredients.some(i => MP.normName(nameOf(i.foodId)).includes(qq)))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const box = $("pickAnyList");
+  box.innerHTML = list.map(r => {
+    const sf = MP.safety(r, foods, S.settings);
+    const note = sf.blocked ? `<small class="err">${esc(sf.blocked)}</small>` : sf.noSafePrep ? `<small class="err">Not safe for your youngest</small>` : "";
+    return `<button class="opt" type="button" data-act="swap-to" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><small>${recipeMeta(r)}${used.has(r.id) ? " · Already this week" : ""}</small>${note}</button>`;
+  }).join("") || `<p class="muted">No dinners match.</p>`;
+}
+function openPickAny(i) {
+  pickFor = i;
+  $("swapTitle").textContent = `Pick ${MP.dayName(S.plan.nights[i].date)}'s dinner`;
+  $("swapBody").innerHTML = `<input class="text" type="search" data-input="pick-any" placeholder="Search dinners or ingredients" aria-label="Search dinners" autocomplete="off"><div class="opts" id="pickAnyList"></div>`;
+  drawPickAny();
+  if (!$("swapDlg").open) $("swapDlg").showModal();
+}
+ACT["pick-any"] = () => openPickAny(pickFor);
+ACT["pick-dinner"] = a => openPickAny(+a.dataset.i);
+INPUT["pick-any"] = i => drawPickAny(i.value);
 
 /* ========== Recipes (REC-1 to REC-9) ========== */
 const recipeList = () => MP.allRecipes(MP.STARTER_RECIPES, S.recipes);

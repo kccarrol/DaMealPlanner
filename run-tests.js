@@ -349,6 +349,224 @@ test("main protein kinds", () => {
   assert.equal(k("salmon"), "fish"); assert.equal(k("egg"), "egg"); assert.equal(k("blackBeans"), "beans"); assert.equal(k("ricotta"), "dairy");
 });
 
+console.log("Planner");
+const PL = require("./planner.js");
+const START = "2026-12-12";   // a Saturday
+const ctxOf = (o = {}) => Object.assign({ recipes: STARTER_RECIPES, foods, pantry: [], settings: fam({ weeknightMax: 45 }), ratings: {} }, o);
+const pantryOf = (ids, status = "have") => ids.map(foodId => ({ foodId, status, staple: false }));
+const recOf = id => STARTER_RECIPES.find(r => r.id === id);
+const planned = w => w.nights.filter(n => n.recipeId).map(n => recOf(n.recipeId) || n.recipeId);
+test("dates: the plan week starts on the next shopping day, today included (SET-4)", () => {
+  assert.equal(PL.upcomingStart("2026-12-12", 6), "2026-12-12");
+  assert.equal(PL.upcomingStart("2026-12-06", 6), "2026-12-12");
+  assert.equal(PL.upcomingStart("2026-12-06", 0), "2026-12-06");
+  assert.deepEqual(PL.weekDates("2026-12-28").slice(3, 5), ["2026-12-31", "2027-01-01"]);
+  assert.equal(PL.dayName("2026-12-12"), "Saturday");
+  assert.ok(PL.isWeeknight("2026-12-14") && !PL.isWeeknight("2026-12-13"));
+});
+test("one tap with no picks gives a full week (PLAN-12)", () => {
+  const w = PL.planWeek(ctxOf(), { start: START, seed: 7 });
+  assert.equal(w.nights.length, 7);
+  assert.equal(planned(w).length, 7);
+  assert.deepEqual(w.notes, []);
+});
+test("reshuffling gives different weeks (PLAN-6)", () => {
+  const weeks = new Set();
+  for (let seed = 1; seed <= 12; seed++) weeks.add(PL.planWeek(ctxOf(), { start: START, seed }).nights.map(n => n.recipeId).sort().join());
+  assert.ok(weeks.size >= 6, `${weeks.size} different weeks from 12 shuffles`);
+});
+test("no repeats; a protein at most 3 times (PLAN-4)", () => {
+  for (let seed = 1; seed <= 30; seed++) {
+    const w = PL.planWeek(ctxOf(), { start: START, seed });
+    const ids = w.nights.map(n => n.recipeId);
+    assert.equal(new Set(ids).size, 7, "seed " + seed);
+    const kinds = {};
+    for (const r of planned(w)) kinds[r.kind] = (kinds[r.kind] || 0) + 1;
+    assert.ok(Object.values(kinds).every(n => n <= PL.MAX_PER_PROTEIN), JSON.stringify(kinds));
+  }
+});
+test("picked dinners are never changed, even when they break a rule (PLAN-1)", () => {
+  const nights = PL.weekDates(START).map(date => ({ date, skip: false, recipeId: null, picked: false, side: null }));
+  nights[2] = Object.assign(nights[2], { recipeId: "macCheeseBroccoli", picked: true });
+  nights[5] = Object.assign(nights[5], { recipeId: "potRoast", picked: true });
+  const ctx = ctxOf({ settings: fam({ allergies: ["milk"] }) });
+  const w = PL.planWeek(ctx, { start: START, nights, seed: 3 });
+  assert.equal(w.nights[2].recipeId, "macCheeseBroccoli"); assert.equal(w.nights[5].recipeId, "potRoast");
+  const d = PL.describe(ctx, w);
+  assert.match(d.nights[2].warn, /Contains milk.*You picked it, so it stays/);
+  assert.match(d.nights[2].reason, /^You picked this/);
+  for (const r of planned(w)) if (r.id !== "macCheeseBroccoli") assert.equal(R.safety(r, foods, ctx.settings).blocked, null, r.id);
+  // Re-shuffling keeps both picks.
+  const w2 = PL.reshuffle(ctx, w, 99);
+  assert.equal(w2.nights[2].recipeId, "macCheeseBroccoli"); assert.equal(w2.nights[5].recipeId, "potRoast");
+});
+test("skipped nights stay empty", () => {
+  let w = PL.emptyWeek(START);
+  w = PL.setSkip(w, 0, true); w = PL.setSkip(w, 6, true);
+  w = PL.reshuffle(ctxOf(), w, 4);
+  assert.equal(w.nights[0].recipeId, null); assert.equal(w.nights[6].recipeId, null);
+  assert.equal(planned(w).length, 5);
+  assert.equal(PL.describe(ctxOf(), w).dinners, 5);
+});
+test("allergies, avoided foods, diet and Don't plan are hard rules for filled nights (PLAN-9, REC-8)", () => {
+  const ctx = ctxOf({ settings: fam({ allergies: ["milk", "wheat"], avoid: ["onion"] }), ratings: { friedRice: "no" } });
+  for (let seed = 1; seed <= 20; seed++) {
+    const w = PL.planWeek(ctx, { start: START, seed });
+    for (const r of planned(w)) {
+      assert.equal(R.safety(r, foods, ctx.settings).blocked, null, r.id);
+      assert.notEqual(r.id, "friedRice");
+    }
+  }
+  const veg = ctxOf({ settings: fam({ diets: ["vegetarian"] }) });
+  for (const r of planned(PL.planWeek(veg, { start: START, seed: 2 }))) assert.ok(["beans", "lentils", "egg", "dairy", "tofu"].includes(r.kind), r.id);
+});
+test("weeknights stay within the hands-on limit (PLAN-8)", () => {
+  const ctx = ctxOf({ settings: fam({ weeknightMax: 20 }) });
+  const w = PL.planWeek(ctx, { start: START, seed: 5 });
+  w.nights.forEach(n => { if (n.recipeId && PL.isWeeknight(n.date)) assert.ok(recOf(n.recipeId).minutes <= 20, n.date + " " + n.recipeId); });
+  const quick = STARTER_RECIPES.filter(r => r.minutes <= 20).length;
+  assert.ok(quick >= 5, "enough quick starters for 5 weeknights");
+  assert.equal(planned(w).length, 7);
+});
+test("too few recipes: fills what it can and names the rules (PLAN-11)", () => {
+  const ctx = ctxOf({ settings: fam({ allergies: ["milk", "wheat", "egg"], diets: ["vegetarian"] }) });
+  const w = PL.planWeek(ctx, { start: START, seed: 1 });
+  const n = planned(w).length;
+  assert.ok(n < 7, `${n} filled`);
+  assert.equal(w.notes.length, 1);
+  assert.match(w.notes[0], /still open\. Of your 27 recipes, \d+ break your allergies, diet or foods to avoid/);
+});
+test("overlap: the plan needs far fewer foods than seven random dinners (PLAN-2)", () => {
+  const ctx = ctxOf();
+  const w = PL.planWeek(ctx, { start: START, seed: 11 });
+  const planBuy = PL.describe(ctx, w).toBuy;
+  const r = (s => () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296)(42);
+  let total = 0;
+  for (let k = 0; k < 40; k++) {
+    const pick = [...STARTER_RECIPES].sort(() => r() - 0.5).slice(0, 7);
+    total += new Set(pick.flatMap(x => x.ingredients.filter(i => !i.optional).map(i => i.foodId))).size;
+  }
+  assert.ok(planBuy < total / 40 - 5, `plan ${planBuy} foods vs random ${(total / 40).toFixed(1)}`);
+});
+test("foods at home are used first (PLAN-2, step 1)", () => {
+  const pantry = pantryOf(["redLentils", "spinach", "rice", "lemon", "onion", "garlic", "turmeric", "cumin", "dicedTomatoes", "vegOil"]);
+  const w = PL.planWeek(ctxOf({ pantry }), { start: START, seed: 1 });
+  assert.ok(w.nights.some(n => n.recipeId === "lentilDal"), "the dinner made almost entirely from the pantry is planned");
+  const d = PL.describe(ctxOf({ pantry }), w);
+  const dal = d.nights.find(n => n.recipe && n.recipe.id === "lentilDal");
+  assert.match(dal.reason, /^Uses (baby spinach|.*) .*you have/);
+});
+test("perishable dinners go early in the week, pantry and freezer ones later (PLAN-3)", () => {
+  let early = 0, late = 0;
+  for (let seed = 1; seed <= 20; seed++) {
+    const w = PL.planWeek(ctxOf(), { start: START, seed });
+    const kit = w.nights.map(n => recOf(n.recipeId).ingredients.filter(i => !i.optional && foods.byId(i.foodId).perishable).length);
+    early += kit.slice(0, 3).reduce((a, b) => a + b, 0); late += kit.slice(4).reduce((a, b) => a + b, 0);
+  }
+  assert.ok(early > late, `perishable foods: first 3 nights ${early}, last 3 nights ${late}`);
+});
+test("each dinner has a plain one-line reason (PLAN-5)", () => {
+  const ctx = ctxOf({ pantry: pantryOf(["rice", "peas"]) });
+  const d = PL.describe(ctx, PL.planWeek(ctx, { start: START, seed: 2 }));
+  for (const n of d.nights) {
+    assert.ok(n.reason.length > 5 && n.reason.length < 120, n.reason);
+    assert.match(n.reason, /^[A-Z]/);
+  }
+  assert.ok(d.nights.some(n => /shares .* with (Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)/.test(n.reason)), d.nights.map(n => n.reason).join(" | "));
+});
+test("swap offers 3 to 5 alternatives, fewest new foods first; a swapped-in dinner counts as picked (PLAN-6, PLAN-13)", () => {
+  const ctx = ctxOf();
+  const w = PL.planWeek(ctx, { start: START, seed: 9 });
+  const alts = PL.alternatives(ctx, w, 3);
+  assert.ok(alts.length >= 3 && alts.length <= 5);
+  for (let k = 1; k < alts.length; k++) assert.ok(alts[k].delta >= alts[k - 1].delta);
+  assert.ok(alts.every(a => !w.nights.some(n => n.recipeId === a.recipeId)), "no repeats offered");
+  assert.ok(alts.every(a => a.reason));
+  const before = PL.describe(ctx, w).toBuy;
+  const w2 = PL.swap(ctx, w, 3, alts[0].recipeId);
+  assert.equal(w2.nights[3].recipeId, alts[0].recipeId); assert.equal(w2.nights[3].picked, true);
+  assert.equal(PL.describe(ctx, w2).toBuy, before + alts[0].delta, "foods to buy updates by the shown amount");
+  assert.equal(PL.reshuffle(ctx, w2, 77).nights[3].recipeId, alts[0].recipeId, "reshuffle keeps the swap");
+});
+test("swap alternatives respect the weeknight limit and the protein cap", () => {
+  const ctx = ctxOf({ settings: fam({ weeknightMax: 25 }) });
+  const w = PL.planWeek(ctx, { start: START, seed: 4 });
+  const i = w.nights.findIndex(n => PL.isWeeknight(n.date));
+  for (const a of PL.alternatives(ctx, w, i, 27)) assert.ok(recOf(a.recipeId).minutes <= 25);
+});
+test("leftovers: cook double only for small recipes; next day's lunch (PLAN-7)", () => {
+  const small = Object.assign({}, recOf("crispyFish"), { id: "smallLeft", leftovers: true, servings: 4 });
+  const ctx = ctxOf({ recipes: [...STARTER_RECIPES, small] });
+  let w = PL.emptyWeek(START);
+  w = PL.setPick(ctx, w, 0, "smallLeft"); w = PL.setPick(ctx, w, 1, "turkeyChili"); w = PL.setPick(ctx, w, 2, "crispyFish");
+  const d = PL.describe(ctx, w);
+  assert.equal(d.nights[0].cookDouble, true); assert.equal(d.nights[0].makesLeftovers, true);
+  assert.equal(d.nights[1].cookDouble, false, "chili already makes 6"); assert.equal(d.nights[1].makesLeftovers, true);
+  assert.equal(d.nights[2].makesLeftovers, false);
+  assert.equal(d.nights[1].lunch, small.name); assert.equal(d.nights[2].lunch, "Mild turkey & bean chili"); assert.equal(d.nights[3].lunch, null);
+  const buy = PL.foodsToBuy(ctx, w);
+  assert.equal(buy.get("cod").find(e => e.recipeId === "smallLeft").double, true);
+});
+test("a dinner with no vegetable gets a simple side, one at home first (PLAN-10)", () => {
+  const ctx = ctxOf({ pantry: pantryOf(["frozenBroccoli"]) });
+  let w = PL.setPick(ctx, PL.emptyWeek(START), 1, "enchiladaBake");
+  assert.equal(w.nights[1].side, "frozenBroccoli");
+  assert.equal(PL.describe(ctx, w).nights[1].sideName, "Frozen broccoli");
+  const ctx2 = ctxOf({ settings: fam({ avoid: ["frozenGreenBeans"] }) });
+  w = PL.setPick(ctx2, PL.emptyWeek(START), 1, "enchiladaBake");
+  assert.equal(w.nights[1].side, "frozenBroccoli", "an avoided side is never used");
+  w = PL.setPick(ctx2, w, 1, "crispyFish");
+  assert.equal(w.nights[1].side, null);
+});
+test("foods to buy: everything not marked Have, Low and Out included, merged per dinner (PLAN-13)", () => {
+  const ctx = ctxOf({ pantry: [...pantryOf(["rice"]), ...pantryOf(["peas"], "low")] });
+  let w = PL.setPick(ctx, PL.emptyWeek(START), 0, "crispyFish");
+  w = PL.setPick(ctx, w, 1, "burritoBowls");
+  const buy = PL.foodsToBuy(ctx, w);
+  assert.ok(!buy.has("rice")); assert.ok(buy.has("peas"));
+  assert.deepEqual(buy.get("lime").map(e => e.recipeId), ["burritoBowls"]);
+  assert.equal(buy.get("butter").length, 1);
+  assert.equal(PL.describe(ctx, w).toBuy, buy.size);
+});
+test("property check: random households and pantries never break a rule", () => {
+  const r = (s => () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296)(7);
+  const allAlg = F.ALLERGENS.map(a => a.id);
+  for (let k = 0; k < 150; k++) {
+    const settings = fam({ allergies: allAlg.filter(() => r() < 0.12), avoid: FOOD_LIST.filter(() => r() < 0.01).map(f => f.id),
+      diets: r() < 0.15 ? ["vegetarian"] : [], weeknightMax: [20, 30, 45][Math.floor(r() * 3)], children: r() < 0.5 ? [{ age: 2 }] : [] });
+    const pantry = FOOD_LIST.filter(() => r() < 0.2).map(f => ({ foodId: f.id, status: ["have", "low", "out"][Math.floor(r() * 3)], staple: false }));
+    const ratings = Object.fromEntries(STARTER_RECIPES.filter(() => r() < 0.2).map(x => [x.id, r() < 0.5 ? "fav" : "no"]));
+    const ctx = ctxOf({ settings, pantry, ratings });
+    let w = PL.planWeek(ctx, { start: START, seed: k + 1 });
+    if (r() < 0.5) { const alts = PL.alternatives(ctx, w, 2); if (alts.length) w = PL.swap(ctx, w, 2, alts[0].recipeId); }
+    const kinds = {};
+    w.nights.forEach((n, i) => {
+      if (!n.recipeId) return;
+      const x = recOf(n.recipeId);
+      const s = R.safety(x, foods, settings);
+      assert.equal(s.blocked, null, `case ${k}: ${x.id} ${s.blocked}`);
+      assert.ok(!s.noSafePrep);
+      assert.notEqual(ratings[x.id], "no");
+      if (PL.isWeeknight(n.date)) assert.ok(x.minutes <= settings.weeknightMax);
+      kinds[x.kind] = (kinds[x.kind] || 0) + 1;
+      if (n.side) assert.equal(P.blockedBy(foods.byId(n.side), settings), null);
+    });
+    assert.ok(Object.values(kinds).every(v => v <= 3));
+    assert.equal(new Set(w.nights.filter(n => n.recipeId).map(n => n.recipeId)).size, w.nights.filter(n => n.recipeId).length);
+    if (w.nights.some(n => !n.skip && !n.recipeId)) assert.equal(w.notes.length, 1, "an open night always explains itself");
+  }
+});
+test("a plan is ready in well under 2 seconds with 100 recipes (APP-5)", () => {
+  const many = [];
+  for (let k = 0; k < 4; k++) for (const x of STARTER_RECIPES) many.push(Object.assign({}, x, { id: x.id + k }));
+  const ctx = ctxOf({ recipes: many.slice(0, 100), pantry: pantryOf(FOOD_LIST.slice(0, 120).map(f => f.id)) });
+  const t = Date.now();
+  const w = PL.planWeek(ctx, { start: START, seed: 1 });
+  PL.alternatives(ctx, w, 1); PL.describe(ctx, w);
+  const ms = Date.now() - t;
+  assert.ok(ms < 500, `${ms} ms`);
+});
+
 console.log("App files");
 test("the version number matches in sw.js, index.html and app.js", () => {
   const sw = read("sw.js").match(/const CACHE = "meal-planner-v(\d+)"/)[1];
@@ -368,6 +586,11 @@ test("app.js checks for every helper file index.html loads", () => {
   const scripts = [...read("index.html").matchAll(/<script src="([^"]+)"/g)].map(m => m[1]).filter(s => s !== "app.js");
   const need = read("app.js").match(/const need = \{([^}]*)\}/)[1];
   for (const s of scripts) assert.ok(need.includes(`"${s}"`), `${s} not in app.js's start-up check`);
+});
+test("no two functions or names in app.js share a name (a later one would silently replace the first)", () => {
+  const names = [...read("app.js").matchAll(/^(?:async )?function (\w+)|^(?:const|let) (\w+) =/gm)].map(m => m[1] || m[2]);
+  const dup = names.filter((n, i) => names.indexOf(n) !== i);
+  assert.deepEqual(dup, [], "used twice: " + dup.join(", "));
 });
 
 console.log(failed ? `\n${failed} of ${count} tests failed.` : `\nAll ${count} tests passed.`);
