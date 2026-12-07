@@ -2,13 +2,16 @@
    Everything the family enters is one JSON record in localStorage under KEY. It is small
    (a few hundred foods and recipes), so it is read once at start and written after each change.
 
-   State, schema 1:
+   State, schema 2:
      { schema, createdAt, lastBackupAt,
        settings: { adults, children: [{ age }], allergies: [allergen id], diets: ["vegetarian"?], avoid: [food id],
                    shopDay (0 Sun … 6 Sat), weeknightMax (minutes), setupDone },
        pantry: [{ foodId, status: "have"|"low"|"out", staple }],
        customFoods: [food, as in foodList.js, plus custom: true],
-       recipes: [], ratings: { recipeId: "fav"|"ok"|"no" }, plan: null, list: null }
+       recipes: [], ratings: { recipeId: "fav"|"ok"|"no" },
+       plan: the week, or null (shape at the top of planner.js and in CLAUDE.md),
+       list: the shopping list, or null (shape at the top of shopping.js),
+       shared: a list someone shared with this phone, or null: { t, g, checked: ["group.line"], at } }
 
    Changing the shape: bump SCHEMA and add a step to MIGRATIONS that turns schema N-1 into N.
    Old phones and old backup files then load through every step in turn. Never drop fields a
@@ -26,7 +29,7 @@
 "use strict";
 
 const KEY = "meal-planner-data";
-const SCHEMA = 1;
+const SCHEMA = 2;
 const BACKUP_APP = "meal-planner";
 
 function freshState(now = Date.now()) {
@@ -40,12 +43,16 @@ function freshState(now = Date.now()) {
     recipes: [],
     ratings: {},
     plan: null,
-    list: null
+    list: null,
+    shared: null
   };
 }
 
-// MIGRATIONS[n] turns a schema-n record into schema n+1. Empty while schema 1 is the only one.
-const MIGRATIONS = {};
+// MIGRATIONS[n] turns a schema-n record into schema n+1.
+const MIGRATIONS = {
+  // 2 (version 5): the shopping list is built and a shared list can be kept. Schema 1 never saved a list.
+  1: d => Object.assign({}, d, { schema: 2, list: null, shared: null })
+};
 
 function migrate(data) {
   if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("This isn't Meal Planner data.");

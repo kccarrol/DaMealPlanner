@@ -567,6 +567,142 @@ test("a plan is ready in well under 2 seconds with 100 recipes (APP-5)", () => {
   assert.ok(ms < 500, `${ms} ms`);
 });
 
+console.log("Shopping list");
+const SH = require("./shopping.js");
+const SHR = require("./share.js");
+// Sat chili, Sun out, Mon bolognese, Tue fried rice (makes 4: cook double), Wed shakshuka, Thu enchiladas with a side, Fri stir-fry.
+const weekOf = () => ({ start: START, nights: [["turkeyChili"], [null, true], ["turkeyBolognese"], ["friedRice"], ["shakshuka"], ["enchiladaBake", false, "frozenGreenBeans"], ["chickenStirFry"]]
+  .map(([recipeId, skip, side], i) => ({ date: PL.addDays(START, i), skip: !!skip, recipeId, picked: false, side: side || null })) });
+const shopPantry = () => [...pantryOf(["rice", "onion", "garlic", "cumin"]), { foodId: "soySauce", status: "low", staple: true }, { foodId: "wholeMilk", status: "out", staple: true },
+  { foodId: "egg", status: "low", staple: false }];
+const shopCtx = (o = {}) => ctxOf(Object.assign({ pantry: shopPantry() }, o));
+const lineOf = (list, id) => list.items.find(i => i.foodId === id);
+test("one line per food with each dinner's amount and day; Have foods left off (SHOP-1)", () => {
+  const list = SH.buildList(shopCtx(), weekOf());
+  assert.equal(SH.usesText(lineOf(list, "groundTurkey").uses), "1 lb Sat, 1 lb Mon");
+  assert.ok(!lineOf(list, "rice") && !lineOf(list, "onion"), "Have foods aren't on the list");
+  assert.equal(new Set(list.items.map(i => i.foodId)).size, list.items.length, "no food twice");
+  assert.ok(!lineOf(list, "hotSauce"), "optional ingredients are left off");
+  assert.ok(list.items.every(i => !i.checked));
+});
+test("a dinner cooked double shows ×2 on its amount (PLAN-7, SHOP-1)", () => {
+  const list = SH.buildList(shopCtx(), weekOf());
+  assert.equal(SH.usesText(lineOf(list, "egg").uses), "5 ×2 Tue, 8 Wed");
+  assert.equal(SH.usesText(lineOf(list, "groundTurkey").uses).includes("×2"), false, "6-serving dinners aren't doubled");
+});
+test("a side is on the list as a side (PLAN-10)", () => {
+  assert.equal(SH.usesText(lineOf(SH.buildList(shopCtx(), weekOf()), "frozenGreenBeans").uses), "side Thu");
+});
+test("staples that are Low or Out are added and labelled (SHOP-2)", () => {
+  const list = SH.buildList(shopCtx(), weekOf());
+  assert.equal(lineOf(list, "wholeMilk").staple, true); assert.deepEqual(lineOf(list, "wholeMilk").uses, []);
+  assert.equal(lineOf(list, "soySauce").staple, true); assert.ok(lineOf(list, "soySauce").uses.length >= 2);
+  const have = SH.buildList(shopCtx({ pantry: [{ foodId: "wholeMilk", status: "have", staple: true }] }), weekOf());
+  assert.ok(!lineOf(have, "wholeMilk"), "a staple that's Have isn't added");
+});
+test("Check at home: Have foods in 2+ dinners or that go off fast; Need it moves them (SHOP-3)", () => {
+  const ctx = shopCtx({ pantry: [...shopPantry(), ...pantryOf(["greenPepper"])] });
+  const list = SH.buildList(ctx, weekOf());
+  const home = list.home.map(h => h.foodId);
+  assert.ok(home.includes("onion") && home.includes("garlic") && home.includes("cumin"), home.join());
+  assert.ok(home.includes("greenPepper"), "perishable, one dinner");
+  assert.ok(!home.includes("rice"), "rice: one dinner, keeps");
+  const moved = SH.needIt(list, "onion");
+  assert.ok(!moved.home.some(h => h.foodId === "onion"));
+  assert.equal(lineOf(moved, "onion").need, true); assert.ok(lineOf(moved, "onion").uses.length >= 4);
+});
+test("grouped by aisle in shop order; checked items go to the bottom of their aisle (SHOP-4, SHOP-5)", () => {
+  let list = SH.buildList(shopCtx(), weekOf());
+  const groups = SH.groupList(list, foods);
+  const order = F.AISLES.map(a => a.id);
+  assert.deepEqual(groups.map(g => g.aisle), order.filter(a => groups.some(g => g.aisle === a)));
+  assert.equal(groups[0].aisle, "produce");
+  const first = groups[0].items[0].foodId;
+  list = SH.checkOff(list, shopPantry(), first, true).list;
+  const after = SH.groupList(list, foods)[0].items;
+  assert.equal(after.at(-1).foodId, first);
+  assert.ok(after.slice(0, -1).every(i => !i.checked));
+});
+test("checking off sets the pantry to Have, adding new foods; unchecking puts it back (SHOP-5, PAN-7)", () => {
+  let list = SH.buildList(shopCtx(), weekOf()), pantry = shopPantry();
+  ({ list, pantry } = SH.checkOff(list, pantry, "groundTurkey", true));
+  assert.deepEqual(pantry.find(i => i.foodId === "groundTurkey"), { foodId: "groundTurkey", status: "have", staple: false });
+  ({ list, pantry } = SH.checkOff(list, pantry, "soySauce", true));
+  assert.equal(pantry.find(i => i.foodId === "soySauce").status, "have");
+  ({ list, pantry } = SH.checkOff(list, pantry, "groundTurkey", false));
+  assert.ok(!pantry.some(i => i.foodId === "groundTurkey"), "a food the pantry didn't have is taken off again");
+  ({ list, pantry } = SH.checkOff(list, pantry, "soySauce", false));
+  assert.equal(pantry.find(i => i.foodId === "soySauce").status, "low");
+  assert.equal(pantry.find(i => i.foodId === "soySauce").staple, true);
+  assert.ok(!lineOf(list, "soySauce").was);
+});
+test("extra items by hand; adding a Check at home food moves it instead (SHOP-6)", () => {
+  let list = SH.buildList(shopCtx(), weekOf());
+  list = SH.addExtra(list, "yogurt");
+  assert.deepEqual(lineOf(list, "yogurt"), { foodId: "yogurt", uses: [], extra: true, checked: false });
+  assert.equal(SH.addExtra(list, "yogurt"), list, "already on the list");
+  list = SH.addExtra(list, "onion");
+  assert.equal(lineOf(list, "onion").need, true); assert.ok(!lineOf(list, "onion").extra);
+  assert.ok(!lineOf(SH.removeExtra(list, "yogurt"), "yogurt"));
+  assert.ok(lineOf(SH.removeExtra(list, "groundTurkey"), "groundTurkey"), "a dinner's food can't be removed");
+});
+test("Refresh rebuilds the list, keeping checked and hand-added items (SHOP-9)", () => {
+  let list = SH.buildList(shopCtx(), weekOf()), pantry = shopPantry();
+  ({ list, pantry } = SH.checkOff(list, pantry, "groundTurkey", true));
+  list = SH.addExtra(list, "yogurt");
+  list = SH.needIt(list, "onion");
+  // Change the plan: Friday becomes pot roast, and someone found the cheddar at home.
+  const w = weekOf(); w.nights[6].recipeId = "potRoast";
+  assert.ok(SH.isStale(list, w)); assert.ok(!SH.isStale(list, weekOf()));
+  pantry = [...pantry, ...pantryOf(["cheddar"])];
+  const fresh = SH.buildList(shopCtx({ pantry }), w, list);
+  assert.equal(lineOf(fresh, "groundTurkey").checked, true, "checked kept even though the pantry now has it");
+  assert.equal(lineOf(fresh, "groundTurkey").was, "none");
+  assert.ok(lineOf(fresh, "yogurt").extra, "hand-added kept");
+  assert.ok(lineOf(fresh, "onion").need, "Need it kept");
+  assert.ok(!lineOf(fresh, "chickenThighs"), "Friday's stir-fry foods are gone");
+  assert.ok(lineOf(fresh, "chuckRoast"), "pot roast foods are added");
+  assert.ok(!lineOf(fresh, "cheddar"), "foods now at home drop off");
+  assert.ok(!SH.isStale(fresh, w));
+});
+test("Done shopping lists what's left and the dinners that needed it (SHOP-7)", () => {
+  let list = SH.buildList(shopCtx(), weekOf()), pantry = shopPantry();
+  for (const i of list.items) if (i.foodId !== "pita" && i.foodId !== "wholeMilk") ({ list, pantry } = SH.checkOff(list, pantry, i.foodId, true));
+  const left = SH.leftOver(list, STARTER_RECIPES);
+  assert.deepEqual(left.items.map(i => i.foodId).sort(), ["pita", "wholeMilk"]);
+  assert.deepEqual(left.nights, [{ date: "2026-12-16", recipeId: "shakshuka", foods: ["pita"] }]);
+});
+test("the list as plain text, by aisle, only what's left to buy (SHOP-8)", () => {
+  let list = SH.buildList(shopCtx(), weekOf());
+  list = SH.checkOff(list, shopPantry(), "groundTurkey", true).list;
+  const t = SH.toText(list, foods, "Shopping list for Sat Dec 12");
+  assert.ok(t.startsWith("Shopping list for Sat Dec 12\n\nPRODUCE\n- "));
+  assert.match(t, /- Eggs \(5 ×2 Tue, 8 Wed\)/);
+  assert.match(t, /- Whole milk \(Staple\)/);
+  assert.ok(!t.includes("Ground turkey"), "checked items left off");
+});
+test("a share link carries the list and reads back the same; a full week stays short (SHOP-8)", () => {
+  const list = SH.addExtra(SH.buildList(ctxOf(), PL.planWeek(ctxOf(), { start: START, seed: 3 })), "yogurt");
+  const data = SH.shareData(list, foods, "Shopping list for Sat Dec 12");
+  const code = SHR.encodeShare(data);
+  assert.match(code, /^[A-Za-z0-9_-]+$/);
+  assert.deepEqual(SHR.decodeShare(code), data);
+  assert.ok(code.length < 4000, `${code.length} characters`);
+  assert.equal(data.g.reduce((n, g) => n + g[1].length, 0), list.items.length);
+  const odd = { t: "Crème fraîche ×2 — ½ cup 🍋", g: [["Dairy & Eggs", [["Crème fraîche", "½ cup ×2 Tue"]]]] };
+  assert.deepEqual(SHR.decodeShare(SHR.encodeShare(odd)), odd);
+});
+test("a damaged share link gives a plain message (SHOP-8)", () => {
+  const good = SHR.encodeShare({ t: "x", g: [["Produce", [["Carrots"]]]] });
+  for (const bad of ["", "abc", good.slice(0, -6), SHR.encodeShare({ t: 5, g: [] }), Buffer.from('{"v":1,"t":"x","g":[["P",[[1]]]]}').toString("base64url")])
+    assert.throws(() => SHR.decodeShare(bad), /incomplete or damaged/);
+});
+test("schema 1 data moves to schema 2 with no list and no shared list", () => {
+  const st = St.migrate({ schema: 1, settings: { setupDone: true }, plan: { start: START, nights: [] } });
+  assert.equal(st.schema, 2); assert.equal(st.list, null); assert.equal(st.shared, null);
+  assert.deepEqual(st.plan, { start: START, nights: [] });
+});
+
 console.log("App files");
 test("the version number matches in sw.js, index.html and app.js", () => {
   const sw = read("sw.js").match(/const CACHE = "meal-planner-v(\d+)"/)[1];

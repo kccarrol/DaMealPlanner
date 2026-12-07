@@ -4,12 +4,14 @@ A small phone app that plans a week of family dinners that share ingredients and
 already at home, then builds one shopping list for the weekly shop. Everything stays on your
 phone: no account, no server, and it works offline, including in the store.
 
-**Status:** version 4. The app installs, works offline and keeps backups. First-time setup
+**Status:** version 5. The app installs, works offline and keeps backups. First-time setup
 (household, allergies, foods to avoid, what's in your kitchen) and the pantry (Have / Low / Out,
 staples, Running low) work, and so do recipes: 27 starter dinners, your own recipes, ratings,
 and safety notes for allergies and the toddler. "Plan my week" fills the week with dinners that
-share ingredients and use what you have, with swaps, skipped nights and leftovers for lunch. The
-shopping list arrives in the next update (see `MILESTONES.md`).
+share ingredients and use what you have, with swaps, skipped nights and leftovers for lunch. Confirming
+the week makes one shopping list sorted by aisle: check items off as they go in the cart (the
+pantry updates), add extras, and share it as text or as a link someone else can check off. Next:
+reminders through the week (see `MILESTONES.md`).
 
 ## Put it online for free (GitHub Pages)
 

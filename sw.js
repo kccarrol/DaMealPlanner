@@ -1,7 +1,7 @@
 // Bump this version whenever you change the app files, so phones pick up the update.
 // It must match <meta name="app-version"> in index.html and APP_VERSION in app.js.
-const CACHE = "meal-planner-v4";
-const SHELL = ["./", "./index.html", "./app.js", "./foodList.js", "./foods.js", "./store.js", "./pantry.js", "./starterRecipes.js", "./recipes.js", "./planner.js", "./manifest.webmanifest",
+const CACHE = "meal-planner-v5";
+const SHELL = ["./", "./index.html", "./app.js", "./foodList.js", "./foods.js", "./store.js", "./pantry.js", "./starterRecipes.js", "./recipes.js", "./planner.js", "./shopping.js", "./share.js", "./manifest.webmanifest",
   "./fonts/inter.woff2", "./fonts/space-grotesk.woff2",
   "./icons/icon.svg", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/icon-maskable-512.png", "./icons/apple-touch-icon.png"];
 

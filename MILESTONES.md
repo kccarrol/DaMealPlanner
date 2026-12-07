@@ -204,7 +204,7 @@ test of 100 recipes and 300 foods in well under 2 s; browser suite `plan`.
 - Confirm week saves the week; the shopping list from it arrives in M4.
 - Setup now ends on the Plan tab (SET-6).
 
-## M4 Shopping list
+## M4 Shopping list (built, version 5)
 
 **Goal:** one aisle-sorted list for one weekly trip, easy to check off one-handed and share.
 
@@ -232,6 +232,24 @@ link), additions to `app.js`.
 **Tests:** merge across dinners, ×2 leftovers, staples, Check at home rules, aisle grouping,
 refresh keeping checks and hand-added items, share link round trip and length on a full week's
 list; browser suites `shop` and `share` (the link opens a working copy in a fresh profile).
+
+**As built:**
+- Confirming the week builds the list. Each food is one line with every dinner's amount and day
+  ("1 lb Sat, 1 lb Mon"; ×2 on a dinner cooked double; "side Thu" for a side).
+- If the plan changes after that, the Shop tab says so and offers Refresh. Refresh keeps what's
+  checked, what was added by hand and what was moved from Check at home.
+- Checking off sets the pantry to Have (adding new foods); unchecking puts the pantry back as it
+  was. The screen doesn't jump when a checked item drops to the bottom of its aisle.
+- Each line's ⋯ button shows which dinners need it, makes it a staple, and for foods the family
+  added, moves it to another aisle. Hand-added items can be removed there.
+- Done shopping lists anything unchecked and offers "Swap Wednesday's dinner" for each dinner
+  that needed it, or Finish anyway.
+- Share: "Send as text" or "Send as a link", through the phone's share menu, or copied when there
+  isn't one. Only what's still to buy is shared. A full week's link from an empty pantry is about 2,000 characters.
+- A shared link opens on any phone, even one that never set up the app, with no tabs. Its checks
+  are kept on that phone (saved data schema 2 adds `shared`) and never touch the pantry. A
+  damaged link shows a plain message.
+- A new week's list carries over hand-added items that weren't bought.
 
 ## M5 Through the week
 

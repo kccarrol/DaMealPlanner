@@ -11,12 +11,12 @@ const MP = window.MP;
 
 /* ========== Start-up checks ========== */
 // Must match <meta name="app-version"> in index.html and the cache name in sw.js.
-const APP_VERSION = "4";
+const APP_VERSION = "5";
 {
   const page = document.querySelector('meta[name="app-version"]');
   if (!page || page.content !== APP_VERSION) throw new Error(`index.html and app.js are from different versions (${page ? page.content : "older"} and ${APP_VERSION}).`);
   // Each helper file must have loaded; name the first one that didn't.
-  const need = { "foodList.js": "FOOD_LIST", "foods.js": "createFoods", "store.js": "createStore", "pantry.js": "addItem", "starterRecipes.js": "STARTER_RECIPES", "recipes.js": "allRecipes", "planner.js": "planWeek" };
+  const need = { "foodList.js": "FOOD_LIST", "foods.js": "createFoods", "store.js": "createStore", "pantry.js": "addItem", "starterRecipes.js": "STARTER_RECIPES", "recipes.js": "allRecipes", "planner.js": "planWeek", "shopping.js": "buildList", "share.js": "encodeShare" };
   for (const f in need) if (!MP || !MP[need[f]]) throw new Error(`The file ${f} is missing or out of date.`);
 }
 
@@ -67,15 +67,18 @@ const persisted = (navigator.storage && navigator.storage.persist) ? navigator.s
 // the back gesture) returns one step. A page can carry one value in the address: #recipe/meatloaf.
 // First-time setup (SET-6) shows until it's finished, with no tabs.
 const TABS = ["plan", "shop", "pantry", "recipes"];
-const OVER = ["settings", "pick", "recipe", "edit"];
+const OVER = ["settings", "pick", "recipe", "edit", "shared"];
 const PAGES = [...TABS, ...OVER, "setup"];
 const NO_TABS = ["setup", "pick", "edit"];
 const TITLES = { plan: "This week", shop: "Shopping list", pantry: "Pantry", recipes: "Recipes", settings: "Settings", pick: "Common foods",
-  recipe: "Recipe", edit: "Edit recipe", setup: "Welcome" };
+  recipe: "Recipe", edit: "Edit recipe", setup: "Welcome", shared: "Shared list" };
 let page = "plan", param = "";
 const parseHash = () => {
-  if (!S.settings.setupDone) return { name: "setup", param: "" };
   const [h, ...rest] = decodeURIComponent(location.hash.slice(1)).split("/");
+  // A list shared with this phone opens even before setup (SHOP-8).
+  if (h === "shared" && S.shared) return { name: "shared", param: "" };
+  if (!S.settings.setupDone) return { name: "setup", param: "" };
+  if (h === "shared") return { name: "plan", param: "" };
   return PAGES.includes(h) && h !== "setup" ? { name: h, param: rest.join("/") } : { name: "plan", param: "" };
 };
 const hashOf = (name, p) => name === "plan" || name === "setup" ? location.pathname : "#" + name + (p ? "/" + encodeURIComponent(p) : "");
@@ -90,7 +93,7 @@ function showPage(name, p = "", focus = true) {
   document.querySelectorAll("[data-tab]").forEach(t => {
     if (t.dataset.tab === under) t.setAttribute("aria-current", "page"); else t.removeAttribute("aria-current");
   });
-  const tabs = !NO_TABS.includes(name);
+  const tabs = !NO_TABS.includes(name) && S.settings.setupDone;
   $("tabbar").hidden = !tabs; document.body.classList.toggle("no-tabs", !tabs);
   $("settingsBtn").hidden = !TABS.includes(name);
   document.title = name === "plan" ? "Meal Planner" : `${TITLES[name]} · Meal Planner`;
@@ -123,7 +126,8 @@ function unwind(then) {
 }
 window.addEventListener("popstate", () => {
   const st = history.state;
-  if (st && st.page && PAGES.includes(st.page) && S.settings.setupDone) showPage(st.page, st.param || "");
+  if (takeShareLink()) return;
+  if (st && st.page && PAGES.includes(st.page) && (S.settings.setupDone || st.page === "shared")) showPage(st.page, st.param || "");
   else { const h = parseHash(); showPage(h.name, h.param); }
 });
 document.addEventListener("click", e => {
@@ -149,6 +153,8 @@ const ACT = {};
 const INPUT = {};
 const ENTER = {
   plan: drawPlan,
+  shop: drawShop,
+  shared: drawShared,
   recipes: drawRecipes,
   recipe: drawRecipe,
   edit: enterEdit,
@@ -397,11 +403,13 @@ function drawAddSugg() {
   const q = $("addInput").value;
   const hits = foods.search(q, { limit: 8 });
   const inPantry = new Set(S.pantry.map(i => i.foodId));
-  hits.sort((x, y) => inPantry.has(y.id) - inPantry.has(x.id));
+  const onList = new Set(addMode === "list" && S.list ? S.list.items.map(i => i.foodId) : []);
+  if (addMode === "pantry") hits.sort((x, y) => inPantry.has(y.id) - inPantry.has(x.id));
   const exact = hits.some(f => MP.normName(f.name) === MP.normName(q));
   $("addSugg").innerHTML = hits.map(f => {
     const why = MP.blockedBy(f, S.settings);
-    const where = inPantry.has(f.id) ? `In your pantry · ${MP.STATUS_LABEL[S.pantry.find(i => i.foodId === f.id).status]}` : MP.spotLabel(f.spot);
+    const where = onList.has(f.id) ? "On your list" : addMode === "list" ? MP.aisleLabel(f.aisle) + (inPantry.has(f.id) ? ` · Pantry: ${MP.STATUS_LABEL[S.pantry.find(i => i.foodId === f.id).status]}` : "")
+      : inPantry.has(f.id) ? `In your pantry · ${MP.STATUS_LABEL[S.pantry.find(i => i.foodId === f.id).status]}` : MP.spotLabel(f.spot);
     return `<button type="button" data-act="add-pick" data-id="${esc(f.id)}"><span><b>${esc(f.name)}</b><small>${where}</small></span>${why ? `<span class="chip warn">${esc(why)}</span>` : ""}</button>`;
   }).join("") + (q.trim() && !exact ? `<button type="button" class="new" data-act="add-new">Add “${esc(q.trim())}” as a new food</button>` : "");
 }
@@ -422,9 +430,16 @@ function addDone(msg) {
   $("addInput").value = ""; $("addSugg").innerHTML = ""; $("addInput").focus();
   toast(msg);
 }
-ACT["add-open"] = () => { newFood = null; drawAdd(); $("addDlg").showModal(); $("addInput").focus(); };
-ACT["add-close"] = () => { $("addDlg").close(); if (page === "pantry") drawPantry(); };
-$("addDlg").addEventListener("close", () => { if (page === "pantry") drawPantry(); });
+// The same sheet adds to the shopping list (SHOP-6) when opened from the Shop tab.
+let addMode = "pantry";
+function openAdd(mode) {
+  addMode = mode; newFood = null; drawAdd();
+  $("addTitle").textContent = mode === "list" ? "Add to list" : "Add food";
+  $("addDlg").showModal(); $("addInput").focus();
+}
+ACT["add-open"] = () => openAdd("pantry");
+ACT["add-close"] = () => $("addDlg").close();
+$("addDlg").addEventListener("close", () => { if (page === "pantry") drawPantry(); if (page === "shop") drawShop(); });
 INPUT.add = () => { if (newFood) { newFood = null; $("addNew").hidden = true; } drawAddSugg(); };
 $("addDlg").addEventListener("keydown", e => {
   if (e.key !== "Enter" || e.target.id !== "addInput") return;
@@ -433,6 +448,7 @@ $("addDlg").addEventListener("keydown", e => {
 });
 ACT["add-pick"] = a => {
   const id = a.dataset.id;
+  if (addMode === "list") { addToList(id); return; }
   if (S.pantry.some(i => i.foodId === id)) { addDone(`${nameOf(id)} is already in your pantry`); return; }
   S.pantry = MP.addItem(S.pantry, id, "have"); save();
   addDone(`Added ${nameOf(id)}`);
@@ -451,6 +467,7 @@ ACT["new-save"] = () => {
   catch (e) { $("newErr").textContent = e.message; return; }
   S.customFoods = [...S.customFoods, food];
   foods.add(food);
+  if (addMode === "list") { addToList(food.id); return; }
   S.pantry = MP.addItem(S.pantry, food.id, "have");
   save();
   addDone(`Added ${food.name}`);
@@ -542,7 +559,7 @@ function drawPlanned(w) {
         <div class="acts"><button class="btn" type="button" data-act="swap" data-i="${i}">Swap</button><button class="btn" type="button" data-act="w-skip" data-i="${i}">Not cooking</button></div></div>`;
     }).join("") +
     `<div class="btns"><button class="btn" type="button" data-act="w-shuffle">Shuffle the rest</button><button class="btn" type="button" data-act="w-restart">Start over</button></div>` +
-    (w.confirmed ? `<p class="note info">Week confirmed. Your shopping list arrives in the next update of the app.</p>`
+    (w.confirmed ? `<div class="note info">Week confirmed. Your shopping list is ready.</div><button class="btn wide" type="button" data-go="shop">Open shopping list</button>`
       : `<div class="foot"><button class="btn primary wide" type="button" data-act="w-confirm">Confirm week</button></div>`);
 }
 const planChanged = () => { save(); drawPlan(); };
@@ -554,10 +571,10 @@ ACT["w-shuffle"] = () => {
   toast(kept ? `Shuffled. Your ${plural(kept, "pick")} stayed.` : "Shuffled");
 };
 ACT["w-restart"] = async () => {
-  if (!(await confirmBox("Start over?", "This week's plan will be cleared. Your recipes and pantry stay as they are.", "Start over"))) return;
+  if (!(await confirmBox("Start over?", "This week's plan will be cleared. Your recipes, pantry and shopping list stay as they are.", "Start over"))) return;
   S.plan = null; planChanged();
 };
-ACT["w-confirm"] = () => { S.plan.confirmed = true; planChanged(); toast("Week confirmed"); };
+ACT["w-confirm"] = () => { S.plan.confirmed = true; makeList(); planChanged(); toast("Week confirmed. Your shopping list is ready."); };
 
 // Swap sheet: 3 to 5 dinners ranked by overlap, or any dinner (PLAN-6).
 function openSwap(i) {
@@ -602,6 +619,205 @@ function openPickAny(i) {
 ACT["pick-any"] = () => openPickAny(pickFor);
 ACT["pick-dinner"] = a => openPickAny(+a.dataset.i);
 INPUT["pick-any"] = i => drawPickAny(i.value);
+
+/* ========== Shopping list (SHOP-1 to SHOP-9, PAN-7) ========== */
+// S.list is built when the week is confirmed (shape at the top of shopping.js). Checking an item
+// off sets the pantry to Have; the list stays until a new week is confirmed.
+const listLive = () => (S.list && MP.addDays(S.list.week, 6) >= todayStr() ? S.list : null);
+const listTitle = l => `Shopping list for ${MP.shortDay(l.week)} ${shortDate(l.week)}`;
+function makeList() {
+  const prev = S.list && S.list.week === S.plan.start ? S.list
+    // A new week: carry over only things added by hand and not bought yet.
+    : S.list ? { items: S.list.items.filter(i => i.extra && !i.checked) } : null;
+  S.list = MP.buildList(planCtx(), S.plan, prev);
+}
+const planForList = l => { const w = currentPlan(); return w && w.built && w.start === l.week ? w : null; };
+
+function lineRow(i) {
+  const f = foods.byId(i.foodId) || { name: "Unknown food" };
+  const detail = [i.uses.length ? esc(MP.usesText(i.uses)) : "", i.staple ? `<span class="tag">Staple</span>` : "", i.extra ? "Added by you" : ""].filter(Boolean).join(" · ");
+  return `<div class="line"><button class="check" type="button" data-act="check" data-id="${esc(i.foodId)}" aria-pressed="${i.checked}">
+      <span class="box" aria-hidden="true">✓</span><span class="t"><b>${esc(f.name)}</b>${detail ? `<small>${detail}</small>` : ""}</span></button>
+    <button class="more" type="button" data-act="line-open" data-id="${esc(i.foodId)}" aria-label="More about ${esc(f.name)}"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button></div>`;
+}
+function drawShop() {
+  const l = listLive();
+  const shared = S.shared ? `<button class="btn wide" type="button" data-go="shared">Open the list shared with you</button>` : "";
+  if (!l) {
+    $("shopSub").textContent = "";
+    $("shopBody").innerHTML = `<div class="card empty">
+      <div class="art"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h2l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L21 8H6.2"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg></div>
+      <h2>Nothing to buy yet</h2>
+      <p class="muted">Confirm your week on the Plan tab. Everything you need that isn't at home shows here, sorted by aisle.</p>
+      <button class="btn primary" type="button" data-go="plan">Go to Plan</button></div>` + shared;
+    return;
+  }
+  $("shopSub").textContent = `${MP.dayName(l.week)} ${shortDate(l.week)} to ${MP.dayName(MP.addDays(l.week, 6))} ${shortDate(MP.addDays(l.week, 6))}`;
+  const left = l.items.filter(i => !i.checked).length, got = l.items.length - left;
+  const w = planForList(l);
+  const stale = w ? MP.isStale(l, w) : !currentPlan() || currentPlan().start !== l.week;
+  const staleNote = !stale ? "" : w ? `<div class="note warn">Your plan changed since this list was made. Refresh to match it.</div>`
+    : `<div class="note warn">The plan this list came from was cleared. Plan and confirm a week to make a new list.</div>`;
+  const home = l.home.length ? `<div class="group"><h2>Check at home <small>${l.home.length}</small></h2>
+      <p class="hint muted">You have these, and the plan uses a lot of them or they go off fast. Have a look before you leave.</p>
+      <div class="rows">${l.home.map(h => { const f = foods.byId(h.foodId) || { name: "Unknown food" };
+        const n = new Set(h.uses.map(u => u.date)).size;
+        const why = [n >= 2 ? `In ${n} dinners` : "", h.perishable ? "Goes off fast" : ""].filter(Boolean).join(" · ");
+        return `<div class="item"><div class="row"><b>${esc(f.name)}</b><span>${why} · ${esc(MP.usesText(h.uses))}</span></div>
+          <button class="pill have" type="button" data-act="need" data-id="${esc(h.foodId)}" aria-label="Need ${esc(f.name)}: add it to the list">Need it</button></div>`; }).join("")}</div></div>` : "";
+  const groups = MP.groupList(l, foods).map(g => `<div class="group"><h2>${esc(g.label)} <small>${g.items.filter(i => !i.checked).length} of ${g.items.length}</small></h2>
+    <div class="rows">${g.items.map(lineRow).join("")}</div></div>`).join("");
+  $("shopBody").innerHTML = `<div class="hero"><div class="big">
+      <span><b>${left}</b>to buy</span><span><b>${got}</b>checked off</span></div>
+      <p>${l.done ? "Shopping done. Your pantry is up to date." : left ? "Tap an item as it goes in the cart. Your pantry updates as you go." : "Everything is checked off."}</p></div>
+    ${staleNote}
+    <div class="btns"><button class="btn" type="button" data-act="list-add">Add item</button><button class="btn" type="button" data-act="list-share">Share</button>
+      ${w ? `<button class="btn" type="button" data-act="list-refresh">Refresh</button>` : ""}</div>
+    ${home}${groups || `<p class="muted">Nothing on the list. Add anything else you need.</p>`}
+    ${l.done ? "" : `<div class="foot"><button class="btn primary wide" type="button" data-act="list-done">Done shopping</button></div>`}${shared}`;
+}
+// The screen stays still while the checked item drops to the bottom of its aisle (SHOP-5).
+ACT.check = a => {
+  const id = a.dataset.id, on = a.getAttribute("aria-pressed") !== "true", y = window.scrollY;
+  ({ list: S.list, pantry: S.pantry } = MP.checkOff(S.list, S.pantry, id, on));
+  save(); drawShop();
+  const again = document.querySelector(`#shopBody .check[data-id="${CSS.escape(id)}"]`);
+  if (again) again.focus({ preventScroll: true });
+  window.scrollTo(0, y);
+};
+ACT.need = a => { S.list = MP.needIt(S.list, a.dataset.id); save(); drawShop(); toast(`${nameOf(a.dataset.id)} is on the list`); };
+ACT["list-add"] = () => openAdd("list");
+function addToList(id) {
+  if (S.list.items.some(i => i.foodId === id)) { addDone(`${nameOf(id)} is already on the list`); return; }
+  S.list = MP.addExtra(S.list, id); save();
+  addDone(`Added ${nameOf(id)} to the list`);
+}
+ACT["list-refresh"] = () => {
+  const w = planForList(S.list);
+  if (!w) return;
+  S.list = MP.buildList(planCtx(), w, S.list); save(); drawShop(); toast("List refreshed. Checked and added items stayed.");
+};
+
+// The sheet for one line: which dinners need it, staple (SHOP-6), aisle for foods you added (SHOP-4).
+let lineId = null;
+function drawLine() {
+  const i = S.list && S.list.items.find(x => x.foodId === lineId);
+  if (!i) { $("lineDlg").close(); return; }
+  const f = foods.byId(i.foodId) || { name: "Unknown food" };
+  const p = S.pantry.find(x => x.foodId === i.foodId);
+  $("lineTitle").textContent = f.name;
+  const uses = i.uses.map(u => { const r = recipeById(u.recipeId);
+    return `<li>${MP.dayName(u.date)}: ${esc(r ? r.name : "a dinner")}${u.side ? " (side)" : u.amount ? ` · ${esc(u.amount)}${u.double ? " ×2" : ""}` : ""}</li>`; }).join("");
+  $("lineBody").innerHTML = `${uses ? `<div class="field"><span class="lbl">For</span><ul class="plain">${uses}</ul></div>` : `<p class="muted">${i.staple ? "A staple you're low on or out of." : "Added by hand."}</p>`}
+    <label class="switch"><span><b>Staple</b><br><small class="muted">Goes on the list whenever it's Low or Out in your pantry.</small></span><input type="checkbox" data-change="line-staple" ${p && p.staple ? "checked" : ""}></label>
+    ${f.custom ? `<label class="field"><span class="lbl">Aisle</span><select class="text" data-change="line-aisle">${MP.AISLES.map(a => `<option value="${a.id}" ${f.aisle === a.id ? "selected" : ""}>${a.label}</option>`).join("")}</select>
+      <span class="hint">Foods you add start in Other. Move it once and it stays there.</span></label>` : ""}
+    ${i.extra && !i.uses.length ? `<button class="btn wide" type="button" data-act="line-remove">Remove from list</button>` : ""}`;
+}
+ACT["line-open"] = a => { lineId = a.dataset.id; drawLine(); $("lineDlg").showModal(); };
+ACT["line-close"] = () => $("lineDlg").close();
+$("lineDlg").addEventListener("close", () => { lineId = null; if (page === "shop") drawShop(); });
+INPUT["line-staple"] = i => {
+  if (!S.pantry.some(x => x.foodId === lineId)) S.pantry = MP.addItem(S.pantry, lineId, "out");
+  S.pantry = MP.setStaple(S.pantry, lineId, i.checked);
+  S.list = Object.assign({}, S.list, { items: S.list.items.map(x => x.foodId === lineId ? Object.assign({}, x, { staple: i.checked || undefined }) : x) });
+  save(); drawShop();
+};
+INPUT["line-aisle"] = i => {
+  S.customFoods = S.customFoods.map(f => f.id === lineId ? Object.assign({}, f, { aisle: i.value }) : f);
+  foods.byId(lineId).aisle = i.value;
+  save(); drawShop(); toast(`Moved to ${MP.aisleLabel(i.value)}`);
+};
+ACT["line-remove"] = () => { const n = nameOf(lineId); S.list = MP.removeExtra(S.list, lineId); save(); $("lineDlg").close(); toast(`Removed ${n}`); };
+
+// Done shopping (SHOP-7): what's left, and the dinners that needed it, with a swap for each.
+ACT["list-done"] = () => {
+  const left = MP.leftOver(S.list, recipeList());
+  if (!left.items.length) { S.list = Object.assign({}, S.list, { done: Date.now() }); save(); drawShop(); toast("Shopping done"); return; }
+  const w = planForList(S.list);
+  lineId = null;
+  $("lineTitle").textContent = "Not bought yet";
+  $("lineBody").innerHTML = `<p>${left.items.map(i => esc(nameOf(i.foodId))).join(", ")}</p>
+    ${w && left.nights.length ? `<p class="muted">These dinners needed them. Swap one for a dinner that uses what you have, or keep it and buy them later.</p>
+    <div class="opts">${left.nights.map(n => { const r = recipeById(n.recipeId);
+      return `<button class="opt" type="button" data-act="done-swap" data-date="${n.date}"><b>Swap ${MP.dayName(n.date)}'s dinner</b><small>${esc(r.name)} · needs ${esc(n.foods.map(nameOf).map(lower).join(", "))}</small></button>`; }).join("")}</div>` : ""}
+    <div class="btns"><button class="btn" type="button" data-act="line-close">Keep shopping</button><button class="btn primary" type="button" data-act="done-anyway">Finish anyway</button></div>`;
+  $("lineDlg").showModal();
+};
+ACT["done-anyway"] = () => { S.list = Object.assign({}, S.list, { done: Date.now() }); save(); $("lineDlg").close(); toast("Shopping done"); };
+ACT["done-swap"] = a => {
+  S.list = Object.assign({}, S.list, { done: Date.now() }); save();
+  $("lineDlg").close();
+  const i = S.plan.nights.findIndex(n => n.date === a.dataset.date);
+  go("plan"); if (i >= 0) openSwap(i);
+};
+
+// Share (SHOP-8): as text, or as a link that carries the list.
+ACT["list-share"] = () => {
+  lineId = null;
+  $("lineTitle").textContent = "Share the list";
+  $("lineBody").innerHTML = `<p class="muted">Only what's still to buy is shared.</p>
+    <div class="opts"><button class="opt" type="button" data-act="share-text"><b>Send as text</b><small>For a message or a notes app</small></button>
+    <button class="opt" type="button" data-act="share-link"><b>Send as a link</b><small>Opens a list they can check off on their phone. Their checks stay on their phone.</small></button></div>`;
+  $("lineDlg").showModal();
+};
+async function shareOut(data, copied) {
+  try {
+    if (navigator.share) { await navigator.share(data); $("lineDlg").close(); return; }
+  } catch (e) { if (e && e.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(data.url || data.text); $("lineDlg").close(); toast(copied); }
+  catch (e) { showNotice("Couldn't share or copy the list on this phone. Try Send as text again, or copy it by hand."); }
+}
+ACT["share-text"] = () => shareOut({ title: listTitle(S.list), text: MP.toText(S.list, foods, listTitle(S.list)) }, "List copied. Paste it into a message.");
+ACT["share-link"] = () => {
+  const url = location.origin + location.pathname + "#list=" + MP.encodeShare(MP.shareData(S.list, foods, listTitle(S.list)));
+  shareOut({ title: listTitle(S.list), url }, "Link copied. Paste it into a message.");
+};
+
+// A list someone shared with this phone: checkable, kept here, never touches the pantry.
+function takeShareLink() {
+  if (!location.hash.startsWith("#list=")) return false;
+  try {
+    const d = MP.decodeShare(location.hash.slice(6));
+    S.shared = { t: d.t, g: d.g, checked: [], at: Date.now() }; save();
+    // On a set-up phone the list opens over Shop, so Back goes to the family's own list.
+    if (S.settings.setupDone) {
+      history.replaceState({ page: "shop", depth: 0 }, "", "#shop");
+      history.pushState({ page: "shared", from: "shop", depth: 1 }, "", "#shared");
+    } else history.replaceState({ page: "shared", depth: 0 }, "", "#shared");
+    showPage("shared");
+  } catch (e) {
+    history.replaceState({ page: "plan", depth: 0 }, "", location.pathname);
+    const h = parseHash(); showPage(h.name, h.param);
+    showNotice(e.message);
+  }
+  return true;
+}
+function drawShared() {
+  const sh = S.shared;
+  $("sharedBack").hidden = !S.settings.setupDone;
+  if (!sh) { $("sharedSub").textContent = ""; $("sharedBody").innerHTML = `<p class="muted">No shared list on this phone.</p>`; return; }
+  $("sharedSub").textContent = sh.t;
+  const done = new Set(sh.checked);
+  $("sharedBody").innerHTML = `<p class="hint muted">Checks here stay on this phone.</p>` +
+    sh.g.map((g, gi) => `<div class="group"><h2>${esc(g[0])}</h2><div class="rows">${g[1].map((l, li) => {
+      const k = gi + "." + li;
+      return `<div class="line"><button class="check" type="button" data-act="s-check" data-k="${k}" aria-pressed="${done.has(k)}"><span class="box" aria-hidden="true">✓</span><span class="t"><b>${esc(l[0])}</b>${l[1] ? `<small>${esc(l[1])}</small>` : ""}</span></button></div>`;
+    }).join("")}</div></div>`).join("") +
+    `<div class="btns">${S.settings.setupDone ? "" : `<button class="btn primary" type="button" data-act="s-setup">Set up the app for your family</button>`}
+      <button class="btn" type="button" data-act="s-remove">Remove this list</button></div>`;
+}
+ACT["s-check"] = a => keepFocus(a, () => {
+  const k = a.dataset.k, c = S.shared.checked;
+  S.shared.checked = c.includes(k) ? c.filter(x => x !== k) : [...c, k];
+  save(); drawShared();
+});
+ACT["s-remove"] = async () => {
+  if (!(await confirmBox("Remove this list?", "The shared list and its checks are removed from this phone.", "Remove"))) return;
+  S.shared = null; save();
+  if (S.settings.setupDone) back(); else { history.replaceState({ page: "setup", depth: 0 }, "", location.pathname); showPage("setup"); }
+};
+ACT["s-setup"] = () => { history.pushState({ page: "setup", depth: 0 }, "", location.pathname); showPage("setup"); };
 
 /* ========== Recipes (REC-1 to REC-9) ========== */
 const recipeList = () => MP.allRecipes(MP.STARTER_RECIPES, S.recipes);
@@ -868,10 +1084,12 @@ $("updBtn").addEventListener("click", () => location.reload());
 
 // Open on the page in the address (a reload keeps you on, say, Pantry). A stacked page opens over
 // its tab: a recipe over Recipes, Settings over Plan.
-{
+if (!takeShareLink()) {
   const { name, param: p } = parseHash();
-  if (OVER.includes(name)) {
-    const tab = name === "recipe" || name === "edit" ? "recipes" : "plan";
+  if (name === "shared" && !S.settings.setupDone) {
+    history.replaceState({ page: name, depth: 0 }, "", hashOf(name));
+  } else if (OVER.includes(name)) {
+    const tab = name === "recipe" || name === "edit" ? "recipes" : name === "shared" ? "shop" : "plan";
     history.replaceState({ page: tab, depth: 0 }, "", hashOf(tab));
     history.pushState({ page: name, param: p, from: tab, depth: 1 }, "", hashOf(name, p));
   } else {

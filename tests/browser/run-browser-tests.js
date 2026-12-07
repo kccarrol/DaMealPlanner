@@ -147,6 +147,15 @@ const SUITES = {
       await page.click('#planBody [data-act="swap"]');
       await page.screenshot({ path: path.join(OUT, `swap-${scheme}-${w}x${h}.png`) });
       await page.click('#swapDlg [data-act="sheet-close"]');
+      await page.click('[data-act="w-confirm"]');
+      await page.click('[data-tab="shop"]');
+      await page.locator("#shopBody .check").first().click();
+      const sm = await page.evaluate(() => ({ overflow: document.documentElement.scrollWidth > innerWidth,
+        small: [...document.querySelectorAll("#scr-shop button")].filter(b => b.offsetParent).map(b => b.getBoundingClientRect()).filter(r => r.height < 44 || r.width < 44).length }));
+      assert.ok(!sm.overflow, `${scheme} ${w}x${h} shopping list: sideways scroll`);
+      assert.equal(sm.small, 0, `${scheme} ${w}x${h} shopping list: a button smaller than 44 px`);
+      await page.screenshot({ path: path.join(OUT, `shop-${scheme}-${w}x${h}.png`) });
+      await page.screenshot({ path: path.join(OUT, `shop-full-${scheme}-${w}x${h}.png`), fullPage: true });
       await page.click('[data-tab="pantry"]');
       await page.screenshot({ path: path.join(OUT, `pantry-${scheme}-${w}x${h}.png`) });
       await page.click('[data-tab="recipes"]');
@@ -533,6 +542,147 @@ const SUITES = {
     assert.ok(d.plan.nights.slice(2).every(n => n.recipeId), "the rest is filled");
     assert.deepEqual(page.errors, []);
     await ctx.close();
+  },
+
+  // M4: the shopping list (SHOP-1 to SHOP-9, PAN-7).
+  async shop() {
+    const { ctx, page } = await newPage();
+    await page.addInitScript(() => { delete Navigator.prototype.share; navigator.clipboard.writeText = async t => { window.__copied = t; }; });
+    await setUp(page, { settings: { setupDone: true, shopDay: 6 },
+      pantry: [{ foodId: "rice", status: "have", staple: true }, { foodId: "onion", status: "have", staple: false }, { foodId: "garlic", status: "have", staple: false },
+        { foodId: "soySauce", status: "low", staple: true }, { foodId: "wholeMilk", status: "out", staple: true }] });
+    await page.goto(BASE + "#shop");
+    const data = () => page.evaluate(() => JSON.parse(localStorage.getItem("meal-planner-data")));
+    assert.match(await page.locator("#shopBody").innerText(), /Nothing to buy yet/);
+    // Confirming the week builds the list (SHOP-1).
+    await page.click('#shopBody [data-go="plan"]');
+    await page.click('[data-act="plan-go"]'); await page.click('[data-act="w-confirm"]');
+    await page.click('#planBody [data-go="shop"]');
+    assert.ok(await visible(page, "scr-shop"));
+    let d = await data();
+    assert.ok(d.list.items.length >= 15, `${d.list.items.length} items`);
+    assert.ok(!d.list.items.some(i => i.foodId === "rice" || i.foodId === "onion"), "Have foods aren't on the list");
+    const toBuy = +(await page.locator("#shopBody .hero .big b >> nth=0").innerText());
+    assert.equal(toBuy, d.list.items.length);
+    // Aisles in shop order (SHOP-4); staples labelled (SHOP-2).
+    const heads = await page.locator("#shopBody .group > h2").allTextContents();
+    const aisles = heads.map(h => h.replace(/\s*\d+( of \d+)?$/, "")).filter(h => h !== "Check at home");
+    const ORDER = ["Produce", "Meat & Seafood", "Dairy & Eggs", "Bakery", "Dry Goods", "Canned & Jarred", "Frozen", "Spices", "Other"];
+    assert.deepEqual(aisles, ORDER.filter(a => aisles.includes(a)));
+    assert.match(await page.locator('#shopBody .check[data-id="wholeMilk"]').innerText(), /Staple/);
+    // Check at home (SHOP-3): onion and garlic are in several dinners; Need it moves one onto the list.
+    const home = page.locator("#shopBody .group:has(h2:text-is('Check at home'))");
+    if (await home.count()) {
+      const first = await home.locator('[data-act="need"]').first().getAttribute("data-id");
+      await home.locator('[data-act="need"]').first().click();
+      assert.ok(await page.locator(`#shopBody .check[data-id="${first}"]`).isVisible(), "moved onto the list");
+    }
+    // Check off (SHOP-5, PAN-7): drops to the bottom of its aisle and sets the pantry to Have.
+    const firstRow = page.locator("#shopBody .group:not(:has(h2:text-is('Check at home'))) .check").first();
+    const id = await firstRow.getAttribute("data-id");
+    await firstRow.click();
+    const row = page.locator(`#shopBody .check[data-id="${id}"]`);
+    assert.equal(await row.getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator("#shopBody .group:not(:has(h2:text-is('Check at home'))) >> nth=0 >> .check >> nth=-1").getAttribute("data-id"), id);
+    d = await data();
+    assert.equal(d.pantry.find(i => i.foodId === id).status, "have");
+    await row.click();
+    assert.ok(!(await data()).pantry.some(i => i.foodId === id), "unchecking takes a new food off the pantry again");
+    await row.click();
+    // An extra item of your own (SHOP-6): a new food, moved out of Other (SHOP-4), made a staple.
+    await page.click('[data-act="list-add"]');
+    assert.equal(await page.locator("#addTitle").innerText(), "Add to list");
+    await page.fill("#addInput", "Diapers");
+    await page.click('[data-act="add-new"]'); await page.click('[data-act="new-save"]');
+    await page.click('[data-act="add-close"]');
+    const dia = await (await data()).customFoods.find(f => f.name === "Diapers").id;
+    assert.match(await page.locator("#shopBody .group:has(h2:has-text('Other'))").innerText(), /Diapers\s*Added by you/);
+    await page.click(`#shopBody [data-act="line-open"][data-id="${dia}"]`);
+    await page.selectOption('#lineBody [data-change="line-aisle"]', "dry");
+    await page.check('#lineBody [data-change="line-staple"]');
+    await page.click('[data-act="line-close"]');
+    assert.match(await page.locator("#shopBody .group:has(h2:has-text('Dry Goods'))").innerText(), /Diapers/);
+    d = await data();
+    assert.equal(d.customFoods.find(f => f.id === dia).aisle, "dry");
+    assert.equal(d.pantry.find(i => i.foodId === dia).staple, true);
+    // Share as text (SHOP-8).
+    await page.click('[data-act="list-share"]'); await page.click('[data-act="share-text"]');
+    const text = await page.evaluate(() => window.__copied);
+    assert.match(text, /^Shopping list for \w{3} \w{3} \d+\n\nPRODUCE\n- /);
+    assert.ok(!text.includes(await page.evaluate(i => MP.FOOD_LIST.find(f => f.id === i).name, id) + " ("), "checked items aren't sent");
+    // Change the plan: the list says so; Refresh keeps checked and hand-added items (SHOP-9).
+    await page.click('[data-tab="plan"]');
+    await page.click('#planBody .night >> nth=3 >> [data-act="swap"]');
+    await page.locator('#swapBody [data-act="swap-to"]').first().click();
+    await page.click('[data-tab="shop"]');
+    assert.match(await page.locator("#shopBody").innerText(), /Your plan changed/);
+    await page.click('[data-act="list-refresh"]');
+    assert.doesNotMatch(await page.locator("#shopBody").innerText(), /Your plan changed/);
+    assert.equal(await page.locator(`#shopBody .check[data-id="${id}"]`).getAttribute("aria-pressed"), "true");
+    assert.ok(await page.locator(`#shopBody .check[data-id="${dia}"]`).isVisible());
+    // Done shopping with things left (SHOP-7): it lists them and offers swaps.
+    await page.click('[data-act="list-done"]');
+    assert.equal(await page.locator("#lineTitle").innerText(), "Not bought yet");
+    assert.ok((await page.locator('#lineBody [data-act="done-swap"]').count()) >= 1);
+    await page.locator('#lineBody [data-act="done-swap"]').first().click();
+    assert.ok(await visible(page, "scr-plan"));
+    assert.ok(await page.locator("#swapDlg").evaluate(dl => dl.open), "the swap sheet opens");
+    await page.click('#swapDlg [data-act="sheet-close"]');
+    await page.click('[data-tab="shop"]');
+    assert.match(await page.locator("#shopBody .hero").innerText(), /Shopping done/);
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+  },
+
+  // SHOP-8: a link carries the list to another phone, which can check it off.
+  async share() {
+    const a = await newPage();
+    await a.page.addInitScript(() => { delete Navigator.prototype.share; navigator.clipboard.writeText = async t => { window.__copied = t; }; });
+    await setUp(a.page, { settings: { setupDone: true } });
+    await a.page.goto(BASE);
+    await a.page.click('[data-act="plan-go"]'); await a.page.click('[data-act="w-confirm"]');
+    await a.page.click('[data-tab="shop"]');
+    await a.page.locator("#shopBody .check").first().click();
+    const count = await a.page.locator("#shopBody .check[aria-pressed=false]").count();
+    await a.page.click('[data-act="list-share"]'); await a.page.click('[data-act="share-link"]');
+    const url = await a.page.evaluate(() => window.__copied);
+    assert.ok(url.startsWith(BASE.replace(/\/$/, "") + "/#list="), url.slice(0, 60));
+    assert.ok(url.length < 4000, `${url.length} characters`);
+    await a.ctx.close();
+    // A phone that has never used the app opens the list straight away, with no setup and no tabs.
+    const b = await newPage();
+    await b.page.goto(url);
+    assert.ok(await visible(b.page, "scr-shared"));
+    assert.ok(!(await visible(b.page, "tabbar")));
+    assert.ok(b.page.url().endsWith("#shared"), "the long link is tidied away");
+    assert.match(await b.page.locator("#sharedSub").innerText(), /^Shopping list for/);
+    assert.equal(await b.page.locator("#sharedBody .check").count(), count, "only what's left to buy");
+    await b.page.locator("#sharedBody .check").nth(1).click();
+    await b.page.reload();
+    assert.ok(await visible(b.page, "scr-shared"));
+    assert.equal(await b.page.locator("#sharedBody .check").nth(1).getAttribute("aria-pressed"), "true", "checks stay on this phone");
+    const dd = await b.page.evaluate(() => JSON.parse(localStorage.getItem("meal-planner-data")));
+    assert.deepEqual(dd.pantry, [], "the shared copy doesn't touch the pantry");
+    // Setting up afterwards still works, and the list stays reachable from Shop.
+    await b.page.click('[data-act="s-setup"]');
+    assert.ok(await visible(b.page, "scr-setup"));
+    // A damaged link gives a plain message.
+    await b.page.goto(BASE + "#list=abc");
+    await b.page.locator("#noticeBanner").waitFor();
+    assert.match(await b.page.locator("#noticeText").innerText(), /incomplete or damaged/);
+    assert.deepEqual(b.page.errors, []);
+    await b.ctx.close();
+    // A set-up phone opens it over Shop; Back goes to the list.
+    const c = await newPage();
+    await setUp(c.page, { settings: { setupDone: true } });
+    await c.page.goto(url);
+    assert.ok(await visible(c.page, "scr-shared"));
+    assert.ok(await visible(c.page, "tabbar"));
+    await c.page.click("#sharedBack");
+    await c.page.waitForFunction(() => !document.getElementById("scr-shop").hidden);
+    assert.ok(await c.page.locator('#shopBody [data-go="shared"]').isVisible());
+    assert.deepEqual(c.page.errors, []);
+    await c.ctx.close();
   },
 
   async damaged() {
