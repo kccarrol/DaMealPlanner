@@ -11,7 +11,7 @@ const MP = window.MP;
 
 /* ========== Start-up checks ========== */
 // Must match <meta name="app-version"> in index.html and the cache name in sw.js.
-const APP_VERSION = "6";
+const APP_VERSION = "7";
 {
   const page = document.querySelector('meta[name="app-version"]');
   if (!page || page.content !== APP_VERSION) throw new Error(`index.html and app.js are from different versions (${page ? page.content : "older"} and ${APP_VERSION}).`);
@@ -580,11 +580,12 @@ function tonightCard(n, i) {
     <div class="btns"><button class="btn primary" type="button" data-act="pick-dinner" data-i="${i}">Pick a dinner</button></div></div>`;
   const r = n.recipe, sf = MP.safety(r, foods, S.settings);
   const meta = [`${r.minutes} min`, n.cookDouble ? "Cook double" : n.makesLeftovers ? "Makes leftovers" : "", n.sideName ? `Side: ${lower(n.sideName)}` : ""].filter(Boolean).join(" · ");
-  const tod = MP.hasToddler(S.settings) && (r.toddler || sf.hazards.length) ? `<div class="tod"><b>For the toddler</b>
-      ${r.toddler ? `<span>${esc(r.toddler)}</span>` : ""}${sf.hazards.map(h => `<span>${esc(nameOf(h.foodId))}: ${esc(h.note)}</span>`).join("")}</div>` : "";
+  const tod = MP.hasToddler(S.settings) && (r.toddler || sf.hazards.length || n.sideNote) ? `<div class="tod"><b>For the toddler</b>
+      ${r.toddler ? `<span>${esc(r.toddler)}</span>` : ""}${sf.hazards.map(h => `<span>${esc(nameOf(h.foodId))}: ${esc(h.note)}</span>`).join("")}
+      ${n.sideNote ? `<span>${esc(n.sideName)} (side): ${esc(n.sideNote)}</span>` : ""}</div>` : "";
   return `<div class="hero">${label}
     <button class="dish" type="button" data-go="recipe" data-param="${esc(r.id)}">${esc(r.name)}</button>
-    <span class="meta">${esc(meta)}</span>${tod}
+    <span class="meta">${esc(meta)}</span>${n.warn ? `<p class="note warn">${esc(n.warn)}</p>` : ""}${tod}
     <button class="btn primary wide" type="button" data-go="recipe" data-param="${esc(r.id)}">Open recipe</button>
     <div class="btns pair"><button class="btn" type="button" data-act="move" data-i="${i}">Move</button><button class="btn" type="button" data-act="w-skip" data-i="${i}">Not cooking</button></div></div>`;
 }
@@ -1127,6 +1128,7 @@ $("exportBtn").addEventListener("click", () => {
 $("restoreBtn").addEventListener("click", () => { $("restoreFile").value = ""; $("restoreFile").click(); });
 $("restoreFile").addEventListener("change", async () => {
   const file = $("restoreFile").files[0];
+  $("restoreFile").value = "";   // so the same file can be picked again
   if (!file) return;
   let next;
   try { next = MP.readBackup(await file.text()); }

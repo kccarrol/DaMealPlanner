@@ -102,8 +102,10 @@ const kindCount = (recipes, kind) => recipes.filter(r => r.kind === kind).length
 
 // PLAN-10: a simple side for a dinner with no vegetable: one at home first, then one already
 // needed this week, then the first allowed one.
+// Never a food the household avoids, nor one a child is too young for (PLAN-9).
+const youngFor = (f, settings) => f.hazard === "avoid" && (settings.children || []).some(c => c.age < (f.avoidAge || 4));
 function pickSide(ctx, kit, chosen, taken) {
-  const ok = SIDES.filter(id => { const f = ctx.foods.byId(id); return f && !P.blockedBy(f, ctx.settings); });
+  const ok = SIDES.filter(id => { const f = ctx.foods.byId(id); return f && !P.blockedBy(f, ctx.settings) && !youngFor(f, ctx.settings); });
   const need = needMap(kit, chosen, taken);
   return ok.find(id => kit.have.has(id)) || ok.find(id => need.has(id)) || ok[0] || null;
 }
@@ -267,12 +269,15 @@ function describe(ctx, week) {
   const nights = week.nights.map((n, i) => {
     const r = n.recipeId ? kit.byId.get(n.recipeId) || null : null;
     const d = { date: n.date, day: dayName(n.date), weeknight: isWeeknight(n.date), skip: n.skip, picked: n.picked, recipe: r, side: n.side,
-      sideName: n.side && ctx.foods.byId(n.side) ? ctx.foods.byId(n.side).name : null, reason: "", warn: null, cookDouble: false, makesLeftovers: false, lunch: null };
+      sideName: n.side && ctx.foods.byId(n.side) ? ctx.foods.byId(n.side).name : null, sideNote: null, reason: "", warn: null, cookDouble: false, makesLeftovers: false, lunch: null };
+    // The side's toddler prep note, which the recipe's own notes don't cover (PLAN-9).
+    const sf = n.side && ctx.foods.byId(n.side);
+    if (sf && sf.hazard && sf.hazardNote && R.hasToddler(ctx.settings)) d.sideNote = sf.hazardNote;
     if (!r) { if (n.recipeId) d.warn = "This recipe was deleted. Swap in another dinner."; return d; }
     d.reason = reasonFor(ctx, kit, week, i);
     const s = kit.safety(r);
     // PLAN-1: a picked dinner is kept, but the app says plainly when it breaks a rule.
-    if (s.blocked) d.warn = `${s.blocked}. You picked it, so it stays; swap it if that's a mistake.`;
+    if (s.blocked) d.warn = `${s.blocked}. ${n.picked ? "You picked it, so it stays; swap it if that's a mistake." : "Your household settings changed after this was planned. Swap it."}`;
     else if (s.noSafePrep) d.warn = "Has a food that isn't safe for your youngest. Swap it, or make them something else.";
     else if (!kit.fits(r, n.date)) d.warn = `Takes ${r.minutes} minutes, over your ${ctx.settings.weeknightMax || 45}-minute weeknight limit.`;
     d.makesLeftovers = !!r.leftovers;

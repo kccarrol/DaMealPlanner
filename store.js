@@ -77,11 +77,20 @@ const pad = n => String(n).padStart(2, "0");
 const dayStamp = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 function createStore(storage, now = () => Date.now()) {
+  // Data saved by a newer version of the app is never overwritten by an older one: the app shows
+  // a message and doesn't save until it has updated.
+  let locked = false;
   function load() {
     let raw = null;
     try { raw = storage.getItem(KEY); } catch (e) { return { state: freshState(now()), notice: "This phone isn't letting the app save. Check the browser isn't in private mode." }; }
     if (raw == null) return { state: freshState(now()) };
-    try { return { state: migrate(JSON.parse(raw)) }; }
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch (e) { parsed = undefined; }
+    if (parsed && Number.isInteger(parsed.schema) && parsed.schema > SCHEMA) {
+      locked = true;
+      return { state: freshState(now()), notice: "Your data was saved by a newer version of the app. Close the app fully and open it again to update it. Nothing has been changed." };
+    }
+    try { return { state: migrate(parsed === undefined ? JSON.parse(raw) : parsed) }; }
     catch (e) {
       // Keep the damaged copy so it can still be rescued, and start with a clean record.
       const aside = `${KEY}-damaged-${dayStamp(new Date(now()))}-${now()}`;
@@ -90,6 +99,7 @@ function createStore(storage, now = () => Date.now()) {
     }
   }
   function save(state) {
+    if (locked) throw new Error("Nothing was saved: this copy of the app is older than your data. Close the app fully and open it again to update it.");
     try { storage.setItem(KEY, JSON.stringify(state)); }
     catch (e) { throw new Error("Couldn't save: the phone's storage for this app is full. Export a backup, then free some space."); }
   }

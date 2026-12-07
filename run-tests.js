@@ -134,6 +134,15 @@ test("missing fields are filled with defaults", () => {
 });
 test("data from a newer version is refused, not overwritten", () => {
   assert.throws(() => St.migrate({ schema: St.SCHEMA + 1 }), /newer version/);
+  // An older copy of the app opening newer data: a message, no saving, the record untouched.
+  const raw = JSON.stringify({ schema: St.SCHEMA + 1, pantry: [{ foodId: "rice" }] });
+  const mem = memStorage({ [St.STORE_KEY]: raw });
+  const store = St.createStore(mem);
+  const r = store.load();
+  assert.match(r.notice, /newer version of the app/);
+  assert.throws(() => store.save(r.state), /Nothing was saved/);
+  assert.equal(mem.getItem(St.STORE_KEY), raw);
+  assert.equal(mem.keys().length, 1, "not set aside as damaged either");
   assert.throws(() => St.migrate([]), /isn't Meal Planner data/);
   assert.throws(() => St.migrate({ hello: 1 }), /isn't Meal Planner data/);
 });
@@ -565,6 +574,28 @@ test("a plan is ready in well under 2 seconds with 100 recipes (APP-5)", () => {
   PL.alternatives(ctx, w, 1); PL.describe(ctx, w);
   const ms = Date.now() - t;
   assert.ok(ms < 500, `${ms} ms`);
+});
+
+test("sides skip foods a child is too young for, and carry the toddler prep note (PLAN-9, PLAN-10)", () => {
+  const w = { start: START, nights: PL.emptyWeek(START).nights.map((n, i) => i === 0 ? Object.assign({}, n, { recipeId: "enchiladaBake" }) : Object.assign({}, n, { skip: true })) };
+  const home = ctxOf({ pantry: pantryOf(["babyCarrots"]) });
+  assert.equal(PL.swap(home, w, 0, "enchiladaBake").nights[0].side, "babyCarrots", "a side at home comes first");
+  const d = PL.describe(home, PL.swap(home, w, 0, "enchiladaBake")).nights[0];
+  assert.equal(d.sideNote, "steam soft or cut into thin sticks");
+  assert.equal(PL.describe(ctxOf({ pantry: home.pantry, settings: fam({ children: [] }) }), PL.swap(home, w, 0, "enchiladaBake")).nights[0].sideNote, null, "no toddler, no note");
+  // If baby carrots were a food to avoid under 4, a 2-year-old's household never gets them as a side.
+  const risky = F.createFoods(FOOD_LIST.map(f => f.id === "babyCarrots" ? Object.assign({}, f, { hazard: "avoid", avoidAge: 4 }) : f));
+  const side = PL.swap(ctxOf({ foods: risky, pantry: home.pantry }), w, 0, "enchiladaBake").nights[0].side;
+  assert.ok(side && side !== "babyCarrots", side);
+  assert.equal(PL.swap(ctxOf({ foods: risky, pantry: home.pantry, settings: fam({ children: [{ age: 6 }] }) }), w, 0, "enchiladaBake").nights[0].side, "babyCarrots");
+});
+test("a dinner that breaks a rule added after planning says so plainly (PLAN-1, PLAN-9)", () => {
+  const w = PL.planWeek(ctxOf(), { start: START, seed: 5 });
+  const i = w.nights.findIndex(n => n.recipeId && recOf(n.recipeId).ingredients.some(x => x.foodId === "garlic" && !x.optional));
+  const later = ctxOf({ settings: fam({ avoid: ["garlic"] }) });
+  assert.match(PL.describe(later, w).nights[i].warn, /settings changed after this was planned/);
+  const picked = PL.swap(later, w, i, w.nights[i].recipeId);
+  assert.match(PL.describe(later, picked).nights[i].warn, /You picked it, so it stays/);
 });
 
 console.log("Shopping list");

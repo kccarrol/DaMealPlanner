@@ -27,7 +27,8 @@ changes in plain language.
 3. **Never lose the family's data.** Everything lives in one JSON record in `localStorage`
    (`meal-planner-data`), described at the top of `store.js`. Changing its shape means bumping
    `SCHEMA` and adding a step to `MIGRATIONS`, so old phones and old backup files still load.
-   Damaged data is set aside, never deleted.
+   Damaged data is set aside, never deleted. Data from a newer version is never overwritten:
+   the store refuses to save until the app has updated.
 4. **Safety first.** Allergies and avoided foods are hard rules everywhere. When goals conflict
    the order is: safety, balance (protein + starch + vegetable), overlap, preferences.
 5. **Run the tests before every commit** (below). Add tests for new behaviour. Planner and

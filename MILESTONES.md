@@ -283,6 +283,18 @@ day-after card, 14-day reminder); browser suite `week`.
   Saved data schema 3 adds `backupSnoozeUntil`.
 - Fixed: the white button on the blue summary card was unreadable in the dark theme.
 
+**Review pass (version 7, 7 Dec 2026)**, before real use. Fixed:
+- Tonight's card didn't show a dinner's safety warning (an allergy or food to avoid added after
+  planning). It does now, and the warning says the settings changed rather than "You picked it".
+- The simple side's toddler prep note (carrots, green beans, broccoli, cucumber) was never shown.
+  It's on tonight's card now, and a side is never a food a child is too young for.
+- An older copy of the app opening newer saved data would start empty and could write over it.
+  Now it shows "update the app" and saves nothing until it has updated.
+- Restoring the same backup file twice in a row did nothing the second time.
+Checked with no problems found: allergy, diet and avoid rules on dinners, sides, swaps and the
+list; dates across months, years and time zones; and about 1,500 random taps over six different
+days of the week, with no errors.
+
 **Then:** 4 weeks of real use, judged against the doc's success measures (plan and list in
 under 5 minutes, fewer foods to buy, less fresh food thrown out, used in 3 of 4 weeks).
 

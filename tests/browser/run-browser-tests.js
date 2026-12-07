@@ -760,6 +760,15 @@ const SUITES = {
       await x.page.screenshot({ path: path.join(OUT, `week-${scheme}-${w}x${h}.png`), fullPage: true });
       await x.ctx.close();
     }
+    // An allergy added after planning shows on tonight's card too (PLAN-9).
+    {
+      const x = await newPage();
+      await x.page.clock.setFixedTime(NOW);
+      await setUp(x.page, Object.assign({}, seed, { settings: Object.assign({}, seed.settings, { allergies: ["egg"] }) }));
+      await x.page.goto(BASE);
+      assert.match(await x.page.locator("#planBody .hero").first().innerText(), /Contains egg[\s\S]*settings changed after this was planned/i);
+      await x.ctx.close();
+    }
     // Not now puts the reminder off for a few days.
     const b = await open();
     await b.page.click('[data-act="backup-later"]');
@@ -779,6 +788,16 @@ const SUITES = {
     const keys = await page.evaluate(() => Object.keys(localStorage));
     assert.ok(keys.some(k => k.startsWith("meal-planner-data-damaged-")), "damaged copy kept");
     await ctx.close();
+    // Data from a newer version of the app: a message, and nothing is overwritten.
+    const n = await newPage();
+    const raw = JSON.stringify({ schema: 99, settings: { setupDone: true }, pantry: [{ foodId: "rice", status: "have" }] });
+    await n.page.addInitScript(r => { if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); localStorage.setItem("meal-planner-data", r); } }, raw);
+    await n.page.goto(BASE);
+    await n.page.locator("#noticeBanner").waitFor();
+    assert.match(await n.page.locator("#noticeText").innerText(), /newer version of the app/);
+    await n.page.click('[data-act="setup-next"]').catch(() => {});
+    assert.equal(await n.page.evaluate(() => localStorage.getItem("meal-planner-data")), raw);
+    await n.ctx.close();
   }
 };
 
