@@ -333,10 +333,11 @@ const SUITES = {
     // Grouped by storage spot (PAN-2).
     assert.deepEqual(await page.locator("#pantryList .group h2").allTextContents(), ["Fresh 4", "Pantry 1"]);
     // One tap per status change (PAN-3); Running low view (PAN-5).
-    const pill = page.locator('#pantryList [data-act="cycle"][data-id="rice"]');
-    await pill.click(); assert.equal(await pill.innerText(), "Low");
-    await pill.click(); assert.equal(await pill.innerText(), "Out");
-    await page.click('[data-act="cycle"][data-id="garlic"]');
+    const riceIs = v => page.locator('#pantryList [data-act="pstatus"][data-id="rice"][aria-pressed="true"]').innerText().then(t => assert.equal(t, v));
+    await riceIs("Have");
+    await page.click('#pantryList [data-act="pstatus"][data-id="rice"][data-v="low"]'); await riceIs("Low");
+    await page.click('#pantryList [data-act="pstatus"][data-id="rice"][data-v="out"]'); await riceIs("Out");
+    await page.click('[data-act="pstatus"][data-id="garlic"][data-v="low"]');
     assert.equal(await page.locator("#lowTab").innerText(), "Running low (2)");
     await page.click("#lowTab");
     assert.deepEqual(await page.locator("#pantryList .row b").allInnerTexts(), ["Long-grain white rice", "Garlic"]);

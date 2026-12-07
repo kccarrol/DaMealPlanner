@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Meal Planner</title>
-<meta name="app-version" content="7">
+<meta name="app-version" content="8">
 <meta name="theme-color" content="#EAF4FD" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#11161D" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -187,6 +187,8 @@ select.text { appearance: auto; }
 .item .row { flex: 1; min-height: 48px; border: 0; background: none; text-align: left; padding: 4px 10px; border-radius: 14px; cursor: pointer; display: grid; gap: 2px; align-content: center; }
 .item .row b { font-weight: 600; font-size: 15px; }
 .item .row span { font-size: 13px; color: var(--muted); }
+.seg.mini { flex: none; gap: 2px; padding: 2px; grid-auto-columns: minmax(48px, auto); }
+.seg.mini button { font-size: 13px; padding: 0 8px; }
 .pill { flex: none; min-width: 72px; min-height: 44px; border-radius: var(--radius-pill); border: 0; font-weight: 700; font-size: 14px; cursor: pointer; padding: 0 14px; }
 .pill.have { background: var(--brand-tint); color: var(--brand-ink); }
 .pill.low { background: var(--orange-tint); color: var(--orange-ink); }

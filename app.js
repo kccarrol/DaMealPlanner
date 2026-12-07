@@ -11,7 +11,7 @@ const MP = window.MP;
 
 /* ========== Start-up checks ========== */
 // Must match <meta name="app-version"> in index.html and the cache name in sw.js.
-const APP_VERSION = "7";
+const APP_VERSION = "8";
 {
   const page = document.querySelector('meta[name="app-version"]');
   if (!page || page.content !== APP_VERSION) throw new Error(`index.html and app.js are from different versions (${page ? page.content : "older"} and ${APP_VERSION}).`);
@@ -330,9 +330,10 @@ let pantryFilter = "all";
 function itemRow(i, showSpot) {
   const f = foods.byId(i.foodId) || { name: "Unknown food" };
   const meta = [showSpot ? MP.spotLabel(MP.spotOf(i, foods)) : "", i.staple ? "Staple" : "", f.custom ? "Added by you" : ""].filter(Boolean).join(" · ");
-  const label = MP.STATUS_LABEL[i.status];
+  // Have / Low / Out side by side: every choice visible, one tap to set any of them (PAN-3).
   return `<div class="item"><button class="row" type="button" data-act="item-open" data-id="${esc(i.foodId)}"><b>${esc(f.name)}</b>${meta ? `<span>${meta}</span>` : ""}</button>
-    <button class="pill ${i.status}" type="button" data-act="cycle" data-id="${esc(i.foodId)}" aria-label="${esc(f.name)}: ${label}. Tap to change.">${label}</button></div>`;
+    <div class="seg status mini" role="group" aria-label="${esc(f.name)}">${MP.STATUSES.map(s =>
+      `<button type="button" data-act="pstatus" data-id="${esc(i.foodId)}" data-v="${s}" aria-pressed="${i.status === s}">${MP.STATUS_LABEL[s]}</button>`).join("")}</div></div>`;
 }
 function drawPantry() {
   const low = MP.runningLow(S.pantry, foods);
@@ -351,7 +352,7 @@ function drawPantry() {
     <div class="rows">${g.items.map(i => itemRow(i, false)).join("")}</div></div>`).join("");
 }
 ACT.pfilter = a => { pantryFilter = a.dataset.v; drawPantry(); };
-ACT.cycle = a => keepFocus(a, () => { S.pantry = MP.cycleStatus(S.pantry, a.dataset.id); save(); drawPantry(); });
+ACT.pstatus = a => keepFocus(a, () => { S.pantry = MP.setStatus(S.pantry, a.dataset.id, a.dataset.v); save(); drawPantry(); });
 
 // Item sheet: status, storage spot, staple, rename (own foods), remove.
 let itemId = null;
