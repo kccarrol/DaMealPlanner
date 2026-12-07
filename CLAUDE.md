@@ -95,6 +95,10 @@ changes in plain language.
   recipes are in `S.recipes` with `own: true`. Ratings are in `S.ratings` (missing = OK).
 - **Plan:** `S.plan` is the week (`start`, `nights: [{date, skip, recipeId, picked, side}]`,
   `notes`, `confirmed`, `built`). `built: false` while the family is choosing nights and dinners.
+  A planned week shows two ways, switched at the top of the Plan tab: Week (one compact row per
+  day; a meal opens its day) and Day (a 7-day strip, then that day's lunch and dinner with the
+  Swap, Move and Not cooking buttons). The choice is kept in memory only (`planView`, `planDay`);
+  without one, the tab opens on today's Day during the week and on Week before it starts.
   All planning logic is in `planner.js` and takes one `ctx` (recipes, foods, pantry, settings,
   ratings); the same `seed` always gives the same week, so tests are repeatable.
 - **Shopping list:** `S.list` (shape at the top of `shopping.js`) is built when the week is

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Meal Planner</title>
-<meta name="app-version" content="9">
+<meta name="app-version" content="10">
 <meta name="theme-color" content="#EAF4FD" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#11161D" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -301,6 +301,55 @@ ul.plain { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .nudge { display: grid; gap: 10px; }
 .btns.pair .btn { flex: 1 1 100px; }
 .hero .btn.wide { justify-self: stretch; }
+/* Plan: Week and Day views */
+.viewsw { margin-bottom: 2px; }
+.wk-sum { display: grid; gap: 2px; font-size: 14px; }
+.wk-sum b { font: 700 18px var(--font-display); }
+.wk { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-card); overflow: hidden; }
+.wday { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 4px; padding: 8px 8px 8px 0; }
+.wday + .wday { border-top: 1px solid var(--line-soft); }
+.wday.today { background: var(--brand-wash); }
+.wday.past .wdate b, .wday.past .wmeal b { color: var(--muted); font-weight: 500; }
+.wday.past .wmeal .ic { color: var(--control); }
+.wdate { display: grid; justify-items: center; align-content: start; gap: 2px; padding-top: 8px; border-right: 1px solid var(--line-soft); }
+.wdate span { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.wdate b { font: 700 26px/1 var(--font-display); }
+.wday.today .wdate b, .wday.today .wdate span { color: var(--brand-text); }
+.wdate small { font-size: 11px; font-weight: 700; color: var(--brand-text); }
+.wmeals { display: grid; }
+.wmeal { min-height: 52px; border: 0; background: none; color: var(--ink); text-align: left; cursor: pointer; padding: 6px 4px 6px 8px; border-radius: 14px;
+  display: grid; grid-template-columns: 26px minmax(0, 1fr) 18px; align-items: center; gap: 10px; font: inherit; }
+.wmeal + .wmeal { border-top: 1px solid var(--line-soft); border-radius: 0; }
+.wmeal:focus-visible, .daystrip button:focus-visible { outline: 3px solid var(--brand-text); outline-offset: 2px; }
+.wmeal .ic { color: var(--brand-text); display: grid; }
+.wmeal .txt { display: grid; min-width: 0; }
+.wmeal small { font-size: 12px; color: var(--muted); }
+.wmeal b { font: 600 16px/1.25 var(--font-display); }
+.wmeal .meta { font-size: 13px; color: var(--muted); }
+.wmeal .chev { color: var(--control); }
+.wmeal.off b { color: var(--muted); font-weight: 500; }
+.wmeal.todo b { color: var(--orange-ink); }
+.daystrip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 0 -12px; }
+.daystrip button { min-height: 68px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); color: var(--ink); cursor: pointer;
+  display: grid; justify-items: center; align-content: center; gap: 2px; padding: 6px 0; font: inherit; }
+.daystrip span { font-size: 12px; font-weight: 600; color: var(--muted); }
+.daystrip b { font: 700 20px/1 var(--font-display); }
+.daystrip i { width: 6px; height: 6px; border-radius: 50%; background: transparent; }
+.daystrip i.on { background: var(--brand-edge); }
+.daystrip button.today { border: 2px solid var(--brand-edge); }
+.daystrip button[aria-pressed="true"] { background: var(--brand); border-color: var(--brand-edge); color: var(--on-brand); box-shadow: var(--shadow-hero); }
+.daystrip button[aria-pressed="true"] span { color: var(--on-brand-muted); }
+.daystrip button[aria-pressed="true"] i.on { background: var(--on-brand); }
+.dayhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; }
+.dayhead h2 { font-size: 20px; }
+.card.meal > .chip { justify-self: start; }
+.card.meal .dish { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; font: 600 20px/1.2 var(--font-display); color: var(--ink); min-height: 44px; }
+.card.meal .meta, .card.meal .why { font-size: 14px; color: var(--muted); }
+.card.meal .tod { background: var(--brand-wash); border-radius: 16px; padding: 10px 14px; font-size: 14px; display: grid; gap: 4px; }
+.card.meal.skip { background: transparent; box-shadow: none; border-style: dashed; }
+.btns.trio .btn { flex: 1 1 80px; padding: 0 12px; white-space: nowrap; }
+.card.meal.lunch { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 12px 16px; }
+.card.meal.lunch b { font-weight: 600; }
 </style>
 </head>
 <body>

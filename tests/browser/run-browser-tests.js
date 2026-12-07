@@ -139,11 +139,14 @@ const SUITES = {
       await page.click('[data-tab="plan"]');
       await page.screenshot({ path: path.join(OUT, `plan-start-${scheme}-${w}x${h}.png`) });
       await page.click('[data-act="plan-go"]');
-      const pm = await page.evaluate(() => ({ overflow: document.documentElement.scrollWidth > innerWidth,
-        small: [...document.querySelectorAll("#scr-plan button")].filter(b => b.offsetParent).map(b => b.getBoundingClientRect()).filter(r => r.height < 44 || r.width < 44).length }));
-      assert.ok(!pm.overflow, `${scheme} ${w}x${h} planned week: sideways scroll`);
-      assert.equal(pm.small, 0, `${scheme} ${w}x${h} planned week: a button smaller than 44 px`);
-      await page.screenshot({ path: path.join(OUT, `plan-${scheme}-${w}x${h}.png`), fullPage: true });
+      for (const v of ["week", "day"]) {   // both ways of showing the plan
+        await page.click(`[data-act="plan-view"][data-v="${v}"]`);
+        const pm = await page.evaluate(() => ({ overflow: document.documentElement.scrollWidth > innerWidth,
+          small: [...document.querySelectorAll("#scr-plan button")].filter(b => b.offsetParent).map(b => b.getBoundingClientRect()).filter(r => r.height < 44 || r.width < 44).length }));
+        assert.ok(!pm.overflow, `${scheme} ${w}x${h} planned ${v}: sideways scroll`);
+        assert.equal(pm.small, 0, `${scheme} ${w}x${h} planned ${v}: a button smaller than 44 px`);
+        await page.screenshot({ path: path.join(OUT, `plan-${v}-${scheme}-${w}x${h}.png`), fullPage: true });
+      }
       await page.click('#planBody [data-act="swap"]');
       await page.screenshot({ path: path.join(OUT, `swap-${scheme}-${w}x${h}.png`) });
       await page.click('#swapDlg [data-act="sheet-close"]');
@@ -482,7 +485,9 @@ const SUITES = {
     const data = () => page.evaluate(() => JSON.parse(localStorage.getItem("meal-planner-data")));
     // One tap plans the week (PLAN-12); the summary shows dinners and foods to buy (PLAN-13).
     await page.click('[data-act="plan-go"]');
-    assert.match(await page.locator("#planBody .hero").innerText(), /7\s*dinners[\s\S]*\d+\s*foods? to buy/);
+    const showDay = async i => { await page.click('[data-act="plan-view"][data-v="day"]'); await page.click(`[data-act="plan-pick-day"][data-i="${i}"]`); };
+    await page.click('[data-act="plan-view"][data-v="week"]');
+    assert.match(await page.locator("#planBody .wk-sum").innerText(), /7 dinners planned · \d+ foods? to buy/);
     let d = await data();
     assert.equal(d.plan.nights.length, 7);
     assert.equal(new Date(d.plan.start + "T12:00:00").getDay(), 6, "week starts on the shopping day");
@@ -490,9 +495,14 @@ const SUITES = {
     assert.equal(new Set(ids).size, 7, "no dinner twice");
     assert.ok(!ids.includes("meatloaf"), "Don't plan is respected");
     assert.ok(!ids.some(id => ["crispyFish", "teriyakiSalmon"].includes(id)), "fish allergy is a hard rule");
-    assert.equal(await page.locator("#planBody .night").count(), 7);
+    assert.equal(await page.locator("#planBody .wday").count(), 7);
+    // Week view: a dinner opens its day in the Day view, with the 7-day strip.
+    await page.locator('#planBody .wday >> nth=2 >> [data-act="plan-day"]').last().click();
+    assert.equal(await page.locator('[data-act="plan-view"][data-v="day"]').getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator("#planBody .daystrip button").count(), 7);
+    assert.equal(await page.locator('[data-act="plan-pick-day"][data-i="2"]').getAttribute("aria-pressed"), "true");
     // Swap: a few ranked choices with what they change (PLAN-6).
-    await page.click('#planBody .night >> nth=2 >> [data-act="swap"]');
+    await page.click('#planBody [data-act="swap"]');
     const opts = page.locator('#swapBody [data-act="swap-to"]');
     assert.ok((await opts.count()) >= 3, "at least 3 choices");
     assert.match(await opts.first().innerText(), /to buy|No extra foods/);
@@ -501,15 +511,19 @@ const SUITES = {
     d = await data();
     assert.equal(d.plan.nights[2].recipeId, chosen);
     assert.equal(d.plan.nights[2].picked, true);
-    assert.match(await page.locator("#planBody .night >> nth=2").innerText(), /You picked/);
+    assert.match(await page.locator("#planBody .dayhead").innerText(), /You picked/);
     // Shuffle keeps the picks (PLAN-12).
     await page.click('[data-act="w-shuffle"]');
     assert.equal((await data()).plan.nights[2].recipeId, chosen);
     // Not cooking one night, then plan it again with any dinner (PLAN-1).
-    await page.click('#planBody .night >> nth=4 >> [data-act="w-skip"]');
+    await showDay(4);
+    await page.click('#planBody [data-act="w-skip"]');
     assert.equal((await data()).plan.nights[4].skip, true);
-    assert.match(await page.locator("#planBody .hero").innerText(), /6\s*dinners/);
-    await page.click('#planBody .night >> nth=4 >> [data-act="w-unskip"]');
+    await page.click('[data-act="plan-view"][data-v="week"]');
+    assert.match(await page.locator("#planBody .wk-sum").innerText(), /6 dinners/);
+    assert.match(await page.locator("#planBody .wday >> nth=4").innerText(), /Not cooking/);
+    await showDay(4);
+    await page.click('#planBody [data-act="w-unskip"]');
     await page.click('#swapDlg [data-act="pick-any"]');
     await page.fill('#swapBody input[type="search"]', "salmon");
     assert.match(await page.locator("#pickAnyList").innerText(), /Contains fish/);
@@ -518,7 +532,7 @@ const SUITES = {
     d = await data();
     assert.equal(d.plan.nights[4].recipeId, "potRoast"); assert.equal(d.plan.nights[4].skip, false);
     // The dinner opens its recipe, and Back returns to the plan.
-    await page.click('#planBody .night >> nth=4 >> .dish');
+    await page.click('#planBody .card.meal .dish');
     assert.ok(await visible(page, "scr-recipe"));
     await page.click("#scr-recipe [data-back]");
     await page.waitForFunction(() => !document.getElementById("scr-plan").hidden);
@@ -613,7 +627,8 @@ const SUITES = {
     assert.ok(!text.includes(await page.evaluate(i => MP.FOOD_LIST.find(f => f.id === i).name, id) + " ("), "checked items aren't sent");
     // Change the plan: the list says so; Refresh keeps checked and hand-added items (SHOP-9).
     await page.click('[data-tab="plan"]');
-    await page.click('#planBody .night >> nth=3 >> [data-act="swap"]');
+    await page.click('[data-act="plan-view"][data-v="day"]'); await page.click('[data-act="plan-pick-day"][data-i="3"]');
+    await page.click('#planBody [data-act="swap"]');
     await page.locator('#swapBody [data-act="swap-to"]').first().click();
     await page.click('[data-tab="shop"]');
     assert.match(await page.locator("#shopBody").innerText(), /Your plan changed/);
@@ -705,9 +720,11 @@ const SUITES = {
     const { ctx, page } = await open();
     const data = () => page.evaluate(() => JSON.parse(localStorage.getItem("meal-planner-data")));
     const body = () => page.locator("#planBody").innerText();
-    // Opens on tonight's dinner (PLAN-14).
+    // Opens on today in the Day view, with tonight's dinner (PLAN-14).
+    assert.equal(await page.locator('[data-act="plan-pick-day"][data-i="4"]').getAttribute("aria-pressed"), "true");
+    assert.match(await page.locator("#planBody .dayhead").innerText(), /Wednesday[\s\S]*Today/);
     const hero = page.locator("#planBody .hero").first();
-    assert.match(await hero.innerText(), /TONIGHT · WEDNESDAY[\s\S]*Mild shakshuka with feta & pita/i);
+    assert.match(await hero.innerText(), /TONIGHT'S DINNER[\s\S]*Mild shakshuka with feta & pita/i);
     assert.ok(await hero.locator('[data-go="recipe"][data-param="shakshuka"]').first().isVisible());
     // Thaw tonight for tomorrow's enchiladas (PLAN-15).
     assert.match(await body(), /Thaw tonight: chicken breasts for tomorrow's chicken & bean enchilada bake/i);
@@ -721,8 +738,12 @@ const SUITES = {
     assert.equal(await page.locator("#planBody .card:has-text('last night')").count(), 0);
     assert.deepEqual((await data()).plan.seen, ["2026-12-15"]);
     // Nights already past can't be swapped or moved.
-    assert.equal(await page.locator("#planBody .night >> nth=0 >> [data-act]").count(), 0);
-    assert.equal(await page.locator("#planBody .night >> nth=3 >> [data-act]").count(), 0);
+    for (const i of [0, 1, 3]) {
+      await page.click(`[data-act="plan-pick-day"][data-i="${i}"]`);
+      assert.equal(await page.locator("#planBody .dayhead .chip").innerText(), "Past");
+      assert.equal(await page.locator("#planBody .card.meal [data-act]").count(), 0, `day ${i} has no buttons`);
+    }
+    await page.click('[data-act="plan-pick-day"][data-i="4"]');
     // Move tonight's dinner to Friday: only tonight onwards is offered.
     await hero.locator('[data-act="move"]').click();
     const opts = await page.locator('#swapBody [data-act="move-to"]').allTextContents();
@@ -741,6 +762,11 @@ const SUITES = {
     await page.locator("#planBody .hero").first().locator('[data-act="w-skip"]').click();
     assert.match(await page.locator("#planBody .hero").first().innerText(), /Not cooking tonight/);
     assert.equal(JSON.stringify((await data()).pantry), before);
+    // The Week view marks today and shows each night's meals, with the next day's leftover lunch.
+    await page.click('[data-act="plan-view"][data-v="week"]');
+    assert.match(await page.locator("#planBody .wday.today").innerText(), /WED\s*16\s*Today[\s\S]*Lunch\s*Leftover veggie fried rice[\s\S]*Not cooking/i);
+    assert.match(await page.locator("#planBody .wday >> nth=6").innerText(), /Mild shakshuka[\s\S]*You picked/);
+    await page.click('[data-act="plan-view"][data-v="day"]');
     // Backup reminder after 14 days (APP-4): Export backup saves a file and the reminder goes.
     assert.match(await body(), /You haven't made a backup yet/);
     const [dl] = await Promise.all([page.waitForEvent("download"), page.click('[data-act="backup-now"]')]);
