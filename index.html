@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Meal Planner</title>
-<meta name="app-version" content="10">
+<meta name="app-version" content="11">
 <meta name="theme-color" content="#EAF4FD" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#11161D" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -327,6 +327,12 @@ ul.plain { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .wmeal b { font: 600 16px/1.25 var(--font-display); }
 .wmeal .meta { font-size: 13px; color: var(--muted); }
 .wmeal .chev { color: var(--control); }
+.wmeal .chev { transition: transform .15s; }
+.wmeal[aria-expanded="true"] .chev { transform: rotate(90deg); color: var(--brand-text); }
+.wday.open { background: var(--brand-wash); }
+.wmore { grid-column: 1 / -1; display: grid; gap: 10px; padding: 4px 4px 8px 12px; }
+.wmore .why { font-size: 14px; color: var(--muted); margin: 0; }
+.wmore .tod { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 10px 14px; font-size: 14px; display: grid; gap: 4px; }
 .wmeal.off b { color: var(--muted); font-weight: 500; }
 .wmeal.todo b { color: var(--orange-ink); }
 .daystrip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 0 -12px; }

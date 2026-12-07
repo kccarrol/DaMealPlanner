@@ -11,7 +11,7 @@ const MP = window.MP;
 
 /* ========== Start-up checks ========== */
 // Must match <meta name="app-version"> in index.html and the cache name in sw.js.
-const APP_VERSION = "10";
+const APP_VERSION = "11";
 {
   const page = document.querySelector('meta[name="app-version"]');
   if (!page || page.content !== APP_VERSION) throw new Error(`index.html and app.js are from different versions (${page ? page.content : "older"} and ${APP_VERSION}).`);
@@ -543,7 +543,8 @@ ACT["plan-fill"] = () => {
 // The planned week shows two ways (switch at the top): Week, every night in one compact list, and
 // Day, a strip of the 7 days to pick one and see its meals in full with their buttons.
 // The choice lasts until the app closes. Without one, the app opens on today during the week.
-let planView = null, planDay = null, planDayFor = null;
+// In the Week view, tapping a meal opens that day's details in place (planOpen); tap again to close.
+let planView = null, planDay = null, planDayFor = null, planOpen = null;
 const ICON_DINNER = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3v8M5 3v5a2 2 0 0 0 4 0V3M7 11v10M17 21V3c-2 1.5-3 4-3 7v3h3"/></svg>`;
 const ICON_LUNCH = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>`;
 const ICON_NEXT = `<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>`;
@@ -554,7 +555,7 @@ const longDate = d => new Date(d + "T12:00:00").toLocaleDateString(undefined, { 
 function drawPlanned(w) {
   const d = MP.describeWeek(planCtx(), w);
   const t = todayStr(), ti = MP.todayIndex(w, t);
-  if (planDayFor !== w.start) { planDayFor = w.start; planDay = null; }
+  if (planDayFor !== w.start) { planDayFor = w.start; planDay = null; planOpen = null; }
   const view = planView || (ti >= 0 ? "day" : "week");
   const day = planDay != null ? planDay : ti >= 0 ? ti : 0;
   const sw = `<div class="seg viewsw" role="group" aria-label="Show the plan by">${[["week", "Week"], ["day", "Day"]].map(([v, l]) =>
@@ -567,28 +568,29 @@ function drawPlanned(w) {
   $("planBody").innerHTML = sw + (view === "day" ? dayView(d, day, ti, t) + extras : weekView(w, d, ti, t, extras)) + foot;
 }
 
-// Week view: one row per day, the date on the left and its meals on the right. A meal opens its day.
+// Week view: one row per day, the date on the left and its meals on the right. A meal opens the
+// day's details underneath, with the same buttons as the Day view.
 function weekView(w, d, ti, t, extras) {
   const sum = `<div class="wk-sum"><p><b>${plural(d.dinners, "dinner")}</b> planned · <b>${d.toBuy === 1 ? "1 food" : d.toBuy + " foods"}</b> to buy</p>
-    ${w.confirmed ? "" : `<p class="muted">Tap a dinner to swap or move it, then confirm the week.</p>`}</div>`;
+    ${w.confirmed ? "" : `<p class="muted">Tap a dinner to see more, swap or move it, then confirm the week.</p>`}</div>`;
   const rows = d.nights.map((n, i) => {
     const past = n.date < t;
-    const tag = i === ti ? `<small>Today</small>` : "";
-    const meal = (kind, icon, name, meta, cls = "") => `<button class="wmeal ${cls}" type="button" data-act="plan-day" data-i="${i}">
+    const tag = i === ti ? `<small>Today</small>` : "", open = planOpen === i;
+    const meal = (kind, icon, name, meta, cls = "") => `<button class="wmeal ${cls}" type="button" data-act="plan-open" data-i="${i}" aria-expanded="${open}">
         <span class="ic">${icon}</span><span class="txt"><small>${kind}</small><b>${name}</b>${meta ? `<span class="meta">${meta}</span>` : ""}</span>${ICON_NEXT}</button>`;
     const dinner = n.skip ? meal("Dinner", ICON_DINNER, "Not cooking", "", "off")
       : !n.recipe ? meal("Dinner", ICON_DINNER, "No dinner yet", past ? "" : "Tap to pick one", "todo")
       : meal("Dinner", ICON_DINNER, esc(n.recipe.name), esc([`${n.recipe.minutes} min`, n.sideName ? `Side: ${lower(n.sideName)}` : "",
           n.cookDouble ? "Cook double" : n.makesLeftovers ? "Makes leftovers" : "", n.picked && !past ? "You picked" : ""].filter(Boolean).join(" · ")));
     const lunch = n.lunch ? meal("Lunch", ICON_LUNCH, `Leftover ${esc(lower(n.lunch))}`, "") : "";
-    return `<div class="wday ${i === ti ? "today" : ""} ${past ? "past" : ""}">
+    return `<div class="wday ${i === ti ? "today" : ""} ${past ? "past" : ""} ${open ? "open" : ""}">
       <div class="wdate"><span>${shortDay(n.date)}</span><b>${dayNum(n.date)}</b>${tag}</div>
-      <div class="wmeals">${lunch}${dinner}</div></div>`;
+      <div class="wmeals">${lunch}${dinner}</div>${open ? `<div class="wmore">${dinnerMore(n, i, past)}</div>` : ""}</div>`;
   }).join("");
   return sum + extras + `<div class="wk">${rows}</div>`;
 }
 ACT["plan-view"] = a => { planView = a.dataset.v; drawPlan(); };
-ACT["plan-day"] = a => { planView = "day"; planDay = +a.dataset.i; drawPlan(); window.scrollTo(0, 0); };
+ACT["plan-open"] = a => { const i = +a.dataset.i; planOpen = planOpen === i ? null : i; keepFocus(a, drawPlan); };
 
 // Day view: the 7-day strip, then the chosen day's meals. A dot marks a day with a dinner planned.
 function dayView(d, i, ti, t) {
@@ -606,20 +608,34 @@ ACT["plan-pick-day"] = a => { planDay = +a.dataset.i; drawPlan(); };
 function dinnerCard(n, i, tonight, past) {
   const cls = tonight ? "hero" : "card meal";
   const label = tonight ? `<span class="label">Tonight's dinner</span>` : `<span class="chip info">Dinner</span>`;
-  if (n.skip) return `<div class="${cls} ${tonight ? "" : "skip"}">${label}<h2>Not cooking${tonight ? " tonight" : ""}</h2>
-    ${past ? "" : `<div class="btns"><button class="btn" type="button" data-act="w-unskip" data-i="${i}">Plan a dinner</button></div>`}</div>`;
-  if (!n.recipe) return `<div class="${cls}">${label}<h2>No dinner planned</h2>${n.warn ? `<p class="note warn">${esc(n.warn)}</p>` : past ? "" : `<p class="why">No dinner fits your rules for this night.</p>`}
-    ${past ? "" : `<div class="btns"><button class="btn primary" type="button" data-act="pick-dinner" data-i="${i}">Pick a dinner</button><button class="btn" type="button" data-act="w-skip" data-i="${i}">Not cooking</button></div>`}</div>`;
-  const r = n.recipe, sf = MP.safety(r, foods, S.settings);
+  if (n.skip) return `<div class="${cls} ${tonight ? "" : "skip"}">${label}<h2>Not cooking${tonight ? " tonight" : ""}</h2>${dinnerButtons(n, i, past)}</div>`;
+  if (!n.recipe) return `<div class="${cls}">${label}<h2>No dinner planned</h2>${dinnerNotes(n, past)}${dinnerButtons(n, i, past)}</div>`;
+  const r = n.recipe;
   const meta = [`${r.minutes} min`, n.cookDouble ? "Cook double" : n.makesLeftovers ? "Makes leftovers" : "", n.sideName ? `Side: ${lower(n.sideName)}` : ""].filter(Boolean).join(" · ");
-  const tod = !past && MP.hasToddler(S.settings) && (r.toddler || sf.hazards.length || n.sideNote) ? `<div class="tod"><b>For the toddler</b>
-      ${r.toddler ? `<span>${esc(r.toddler)}</span>` : ""}${sf.hazards.map(h => `<span>${esc(nameOf(h.foodId))}: ${esc(h.note)}</span>`).join("")}
-      ${n.sideNote ? `<span>${esc(n.sideName)} (side): ${esc(n.sideNote)}</span>` : ""}</div>` : "";
   return `<div class="${cls}">${label}
     <button class="dish" type="button" data-go="recipe" data-param="${esc(r.id)}">${esc(r.name)}</button>
-    <span class="meta">${esc(meta)}</span>${!tonight && !past && n.reason ? `<p class="why">${esc(n.reason)}</p>` : ""}${n.warn && !past ? `<p class="note warn">${esc(n.warn)}</p>` : ""}${tod}
-    ${past ? "" : `<button class="btn ${tonight ? "primary " : ""}wide" type="button" data-go="recipe" data-param="${esc(r.id)}">Open recipe</button>
-    <div class="btns trio"><button class="btn" type="button" data-act="swap" data-i="${i}">Swap</button><button class="btn" type="button" data-act="move" data-i="${i}">Move</button><button class="btn" type="button" data-act="w-skip" data-i="${i}">Not cooking</button></div>`}</div>`;
+    <span class="meta">${esc(meta)}</span>${dinnerNotes(n, past, !tonight)}${dinnerButtons(n, i, past, tonight)}</div>`;
+}
+// What the Week view shows when a day is opened: the same notes and buttons, without the name.
+const dinnerMore = (n, i, past) => dinnerNotes(n, past, true) + dinnerButtons(n, i, past) ||
+  `<p class="why">${n.skip ? "Not cooking" : "No dinner"} that night.</p>`;
+// Why it was chosen, any warning, and the toddler's notes (PLAN-9, PLAN-14).
+function dinnerNotes(n, past, why) {
+  if (past) return "";
+  if (!n.recipe) return n.skip ? "" : n.warn ? `<p class="note warn">${esc(n.warn)}</p>` : `<p class="why">No dinner fits your rules for this night.</p>`;
+  const r = n.recipe, sf = MP.safety(r, foods, S.settings);
+  const tod = MP.hasToddler(S.settings) && (r.toddler || sf.hazards.length || n.sideNote) ? `<div class="tod"><b>For the toddler</b>
+      ${r.toddler ? `<span>${esc(r.toddler)}</span>` : ""}${sf.hazards.map(h => `<span>${esc(nameOf(h.foodId))}: ${esc(h.note)}</span>`).join("")}
+      ${n.sideNote ? `<span>${esc(n.sideName)} (side): ${esc(n.sideNote)}</span>` : ""}</div>` : "";
+  return (why && n.reason ? `<p class="why">${esc(n.reason)}</p>` : "") + (n.warn ? `<p class="note warn">${esc(n.warn)}</p>` : "") + tod;
+}
+// Past nights can't be changed, so they get no buttons (PLAN-14).
+function dinnerButtons(n, i, past, main) {
+  if (past) return "";
+  if (n.skip) return `<div class="btns"><button class="btn" type="button" data-act="w-unskip" data-i="${i}">Plan a dinner</button></div>`;
+  if (!n.recipe) return `<div class="btns"><button class="btn primary" type="button" data-act="pick-dinner" data-i="${i}">Pick a dinner</button><button class="btn" type="button" data-act="w-skip" data-i="${i}">Not cooking</button></div>`;
+  return `<button class="btn ${main ? "primary " : ""}wide" type="button" data-go="recipe" data-param="${esc(n.recipe.id)}">Open recipe</button>
+    <div class="btns trio"><button class="btn" type="button" data-act="swap" data-i="${i}">Swap</button><button class="btn" type="button" data-act="move" data-i="${i}">Move</button><button class="btn" type="button" data-act="w-skip" data-i="${i}">Not cooking</button></div>`;
 }
 
 /* ---------- Through the week (PLAN-14, PLAN-15, PAN-8) ---------- */
@@ -860,7 +876,7 @@ ACT["done-swap"] = a => {
   S.list = Object.assign({}, S.list, { done: Date.now() }); save();
   $("lineDlg").close();
   const i = S.plan.nights.findIndex(n => n.date === a.dataset.date);
-  if (i >= 0) { planView = "day"; planDay = i; }
+  if (i >= 0) { planDay = i; planOpen = i; }
   go("plan"); if (i >= 0) openSwap(i);
 };
 

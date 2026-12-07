@@ -141,6 +141,7 @@ const SUITES = {
       await page.click('[data-act="plan-go"]');
       for (const v of ["week", "day"]) {   // both ways of showing the plan
         await page.click(`[data-act="plan-view"][data-v="${v}"]`);
+        if (v === "week") await page.locator('#planBody [data-act="plan-open"]').last().click();   // with a day open
         const pm = await page.evaluate(() => ({ overflow: document.documentElement.scrollWidth > innerWidth,
           small: [...document.querySelectorAll("#scr-plan button")].filter(b => b.offsetParent).map(b => b.getBoundingClientRect()).filter(r => r.height < 44 || r.width < 44).length }));
         assert.ok(!pm.overflow, `${scheme} ${w}x${h} planned ${v}: sideways scroll`);
@@ -496,13 +497,15 @@ const SUITES = {
     assert.ok(!ids.includes("meatloaf"), "Don't plan is respected");
     assert.ok(!ids.some(id => ["crispyFish", "teriyakiSalmon"].includes(id)), "fish allergy is a hard rule");
     assert.equal(await page.locator("#planBody .wday").count(), 7);
-    // Week view: a dinner opens its day in the Day view, with the 7-day strip.
-    await page.locator('#planBody .wday >> nth=2 >> [data-act="plan-day"]').last().click();
-    assert.equal(await page.locator('[data-act="plan-view"][data-v="day"]').getAttribute("aria-pressed"), "true");
-    assert.equal(await page.locator("#planBody .daystrip button").count(), 7);
-    assert.equal(await page.locator('[data-act="plan-pick-day"][data-i="2"]').getAttribute("aria-pressed"), "true");
+    // Week view: tapping a dinner opens that day's details in place, staying on the Week view.
+    const row2 = page.locator("#planBody .wday >> nth=2");
+    await row2.locator('[data-act="plan-open"]').last().click();
+    assert.equal(await page.locator('[data-act="plan-view"][data-v="week"]').getAttribute("aria-pressed"), "true");
+    assert.equal(await page.locator("#planBody .wmore").count(), 1, "one day open");
+    assert.equal(await row2.locator('[data-act="plan-open"]').last().getAttribute("aria-expanded"), "true");
+    assert.match(await row2.locator(".wmore").innerText(), /Open recipe[\s\S]*Swap[\s\S]*Move[\s\S]*Not cooking/);
     // Swap: a few ranked choices with what they change (PLAN-6).
-    await page.click('#planBody [data-act="swap"]');
+    await row2.locator('[data-act="swap"]').click();
     const opts = page.locator('#swapBody [data-act="swap-to"]');
     assert.ok((await opts.count()) >= 3, "at least 3 choices");
     assert.match(await opts.first().innerText(), /to buy|No extra foods/);
@@ -511,6 +514,14 @@ const SUITES = {
     d = await data();
     assert.equal(d.plan.nights[2].recipeId, chosen);
     assert.equal(d.plan.nights[2].picked, true);
+    assert.match(await row2.innerText(), /You picked/);
+    assert.equal(await page.locator("#planBody .wmore").count(), 1, "the day stays open after a swap");
+    await row2.locator('[data-act="plan-open"]').last().click();
+    assert.equal(await page.locator("#planBody .wmore").count(), 0, "tapping again closes it");
+    // Day view: the 7-day strip picks a day.
+    await showDay(2);
+    assert.equal(await page.locator("#planBody .daystrip button").count(), 7);
+    assert.equal(await page.locator('[data-act="plan-pick-day"][data-i="2"]').getAttribute("aria-pressed"), "true");
     assert.match(await page.locator("#planBody .dayhead").innerText(), /You picked/);
     // Shuffle keeps the picks (PLAN-12).
     await page.click('[data-act="w-shuffle"]');
@@ -766,6 +777,11 @@ const SUITES = {
     await page.click('[data-act="plan-view"][data-v="week"]');
     assert.match(await page.locator("#planBody .wday.today").innerText(), /WED\s*16\s*Today[\s\S]*Lunch\s*Leftover veggie fried rice[\s\S]*Not cooking/i);
     assert.match(await page.locator("#planBody .wday >> nth=6").innerText(), /Mild shakshuka[\s\S]*You picked/);
+    await page.locator('#planBody .wday >> nth=0 >> [data-act="plan-open"]').click();
+    assert.equal(await page.locator("#planBody .wmore [data-act]").count(), 0, "a past night opens with no buttons");
+    await page.locator('#planBody .wday >> nth=6 >> [data-act="plan-open"]').last().click();
+    assert.equal(await page.locator("#planBody .wmore").count(), 1);
+    assert.ok(await page.locator('#planBody .wmore [data-act="swap"]').isVisible());
     await page.click('[data-act="plan-view"][data-v="day"]');
     // Backup reminder after 14 days (APP-4): Export backup saves a file and the reminder goes.
     assert.match(await body(), /You haven't made a backup yet/);
