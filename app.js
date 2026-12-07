@@ -11,7 +11,7 @@ const MP = window.MP;
 
 /* ========== Start-up checks ========== */
 // Must match <meta name="app-version"> in index.html and the cache name in sw.js.
-const APP_VERSION = "8";
+const APP_VERSION = "9";
 {
   const page = document.querySelector('meta[name="app-version"]');
   if (!page || page.content !== APP_VERSION) throw new Error(`index.html and app.js are from different versions (${page ? page.content : "older"} and ${APP_VERSION}).`);

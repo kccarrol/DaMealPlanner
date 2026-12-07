@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Meal Planner</title>
-<meta name="app-version" content="8">
+<meta name="app-version" content="9">
 <meta name="theme-color" content="#EAF4FD" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#11161D" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -69,12 +69,12 @@ addEventListener("error", function (e) {
   --hero-btn: #FFFFFF;   /* the summary card stays light in both themes, so its plain buttons stay white */
   --radius-card: 20px; --radius-hero: 24px; --radius-input: 16px; --radius-pill: 999px; --radius-sheet: 28px; --radius-nav: 26px;
   --shadow-card: 0 1px 2px rgb(40 110 180 / 0.05), 0 4px 16px rgb(40 110 180 / 0.08);
-  --shadow-nav: 0 8px 28px rgb(40 110 180 / 0.18);
+  --shadow-nav: 0 -4px 20px rgb(40 110 180 / 0.10);
   --shadow-hero: 0 10px 24px rgb(98 179 244 / 0.40);
   --font-sans: "Inter", system-ui, sans-serif;
   --font-display: "Space Grotesk", "Inter", sans-serif;
   --pad: 20px;
-  --nav-h: 72px;
+  --nav-h: 64px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -83,13 +83,13 @@ addEventListener("error", function (e) {
     --control: #6B7684; --brand: #6CB8F5; --brand-edge: #6CB8F5; --brand-text: #8CC8F8; --brand-ink: #9CCFF9;
     --brand-tint: #15304A; --brand-wash: #142536; --orange-ink: #F4B183; --orange-tint: #3A2414;
     --info-ink: #C5B5F2; --info-tint: #241D3A;
-    --shadow-card: none; --shadow-hero: none; --shadow-nav: 0 8px 28px rgb(0 0 0 / 0.45);
+    --shadow-card: none; --shadow-hero: none; --shadow-nav: none;
   }
 }
 * { box-sizing: border-box; min-width: 0; }
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--font-sans); -webkit-font-smoothing: antialiased; overflow-x: clip;
-  padding-bottom: calc(var(--nav-h) + 28px + env(safe-area-inset-bottom)); -webkit-tap-highlight-color: transparent; }
+  padding-bottom: calc(var(--nav-h) + 24px + env(safe-area-inset-bottom)); -webkit-tap-highlight-color: transparent; }
 h1, h2, h3 { font-family: var(--font-display); line-height: 1.1; margin: 0; text-wrap: balance; }
 h1 { font-size: 30px; font-weight: 700; }
 h2 { font-size: 18px; font-weight: 600; }
@@ -253,19 +253,20 @@ textarea.text { min-height: 96px; padding: 12px 14px; line-height: 1.45; resize:
 .sheet .head { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
 body.no-tabs { padding-bottom: 0; }
 
-/* ===== Floating tab bar ===== */
-.tabbar { position: fixed; z-index: 10; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom));
-  width: min(420px, calc(100% - 24px)); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px;
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-nav); padding: 6px; box-shadow: var(--shadow-nav); }
-.tab { height: 60px; border: 0; border-radius: 20px; background: none; color: var(--muted); font-size: 11px; font-weight: 500;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; cursor: pointer; }
-.tab[aria-current="page"] { background: var(--brand); color: var(--on-brand); font-weight: 700; }
+/* ===== Tab bar, docked to the bottom of the screen ===== */
+.tabbar { position: fixed; z-index: 10; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: var(--surface); border-top: 1px solid var(--line); box-shadow: var(--shadow-nav);
+  padding: 4px max(8px, calc((100% - 560px) / 2)) env(safe-area-inset-bottom); }
+.tab { height: var(--nav-h); border: 0; background: none; color: var(--muted); font-size: 12px; font-weight: 600;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; }
+.tab svg { width: 26px; height: 26px; }
+.tab[aria-current="page"] { color: var(--brand-text); font-weight: 700; }
 
 /* ===== Dialog, toast, update banner, start-up failure ===== */
 dialog { border: 0; padding: 0; background: transparent; color: var(--ink); max-width: 100%; margin: auto auto 0; }
 dialog::backdrop { background: rgb(8 20 32 / 0.45); }
 .sheet { width: min(520px, 100vw); background: var(--surface); border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; padding: 22px var(--pad) calc(22px + env(safe-area-inset-bottom)); display: grid; gap: 12px; box-shadow: var(--shadow-nav); }
-.toast { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav-h) + 30px + env(safe-area-inset-bottom));
+.toast { position: fixed; z-index: 30; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav-h) + 20px + env(safe-area-inset-bottom));
   background: var(--on-brand); color: #fff; padding: 10px 18px; border-radius: var(--radius-pill); font-size: 14px; max-width: calc(100% - 32px);
   opacity: 0; transition: opacity .2s; pointer-events: none; }
 .toast.on { opacity: 1; }
