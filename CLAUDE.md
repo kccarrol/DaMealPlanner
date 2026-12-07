@@ -9,7 +9,8 @@ changes in plain language.
   PLAN-, SHOP-, SET-, APP-) are used in code comments and tests.
 - **Design:** "Meal Planner Theme Kit", design v1.3 (baby blue).
 - **Plan:** `MILESTONES.md` (M0 to M5) and the decisions made so far. M0 (foundation), M1 (setup
-  and pantry), M2 (recipes), M3 (planner) and M4 (shopping list) are built.
+  and pantry), M2 (recipes), M3 (planner), M4 (shopping list) and
+  M5 (through the week) are built: v1 is complete.
 
 ## Rules that matter most
 
@@ -41,7 +42,7 @@ changes in plain language.
 - Unit tests (Node 18+, no installs): `node run-tests.js`.
 - Browser tests (Playwright, headless Chromium): `node tests/browser/run-browser-tests.js`, or
   name suites: `node tests/browser/run-browser-tests.js tabs offline`; `--list` lists them.
-  Suites: startup, tabs, layout, offline, backup, setup, pantry, recipes, plan, shop, share, damaged. Layout screenshots (light and dark at
+  Suites: startup, tabs, layout, offline, backup, setup, pantry, recipes, plan, shop, share, week, damaged. Layout screenshots (light and dark at
   360×740, 390×844, 412×915) go to `test-results/`, which git ignores. Needs the `playwright`
   npm package with its Chromium.
 
@@ -59,6 +60,7 @@ changes in plain language.
 | `planner.js` | The week planner (PLAN-1 to PLAN-13): week dates, fill, reshuffle, swap choices, skip, reasons, sides, cook double, foods to buy |
 | `shopping.js` | The shopping list (SHOP-1 to SHOP-9, PAN-7): build and refresh from the plan, Check at home, check off, extras, Done shopping, plain text |
 | `share.js` | Share links (SHOP-8): the list as base64url JSON after `#list=` |
+| `week.js` | Through the week (PLAN-14, PLAN-15, PAN-8, APP-4 reminder): tonight, move a dinner, thaw tonight, last night's check-in, backup due. Dates are passed in, so tests can fake today |
 | `pantry.js` | Pantry changes (status, staple, spot), grouping, Running low, custom foods, common foods for setup, household rules (allergies, nut-free, vegetarian, foods to avoid) |
 | `sw.js` | Offline cache: network first (`cache: "no-cache"`), saved copy offline or after 3 s |
 | `manifest.webmanifest`, `icons/` | Install details and icons. `node tools/make-icons.js` re-renders the PNGs from `icons/icon.svg` |
@@ -96,6 +98,9 @@ changes in plain language.
   ratings); the same `seed` always gives the same week, so tests are repeatable.
 - **Shopping list:** `S.list` (shape at the top of `shopping.js`) is built when the week is
   confirmed and kept until a new week is confirmed; `isStale` tells when the plan has changed.
+- **Through the week:** the Plan tab compares the plan with `todayStr()`: a Tonight card, past
+  nights locked, Thaw tonight, last night's check-in (`plan.seen`), and the backup reminder.
+  Browser tests fake the date with Playwright's `page.clock.setFixedTime`.
 - **State:** `S` in `app.js` is the saved record. Change it, then call `save()`.
 - **Food list:** food ids are the old app's ids (camelCase), so its recipes match by id. Each
   food has a storage spot, an aisle, allergens, a perishable flag and a toddler hazard

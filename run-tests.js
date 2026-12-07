@@ -699,8 +699,67 @@ test("a damaged share link gives a plain message (SHOP-8)", () => {
 });
 test("schema 1 data moves to schema 2 with no list and no shared list", () => {
   const st = St.migrate({ schema: 1, settings: { setupDone: true }, plan: { start: START, nights: [] } });
-  assert.equal(st.schema, 2); assert.equal(st.list, null); assert.equal(st.shared, null);
+  assert.equal(st.schema, St.SCHEMA); assert.equal(st.list, null); assert.equal(st.shared, null);
   assert.deepEqual(st.plan, { start: START, nights: [] });
+});
+
+console.log("Through the week");
+const W = require("./week.js");
+// weekOf(): Sat 12 chili, Sun 13 out, Mon 14 bolognese, Tue 15 fried rice, Wed 16 shakshuka, Thu 17 enchiladas, Fri 18 stir-fry.
+test("today's dinner is found only inside the week (PLAN-14)", () => {
+  assert.equal(W.todayIndex(weekOf(), "2026-12-15"), 3);
+  assert.equal(W.todayIndex(weekOf(), "2026-12-11"), -1);
+  assert.equal(W.todayIndex(weekOf(), "2026-12-19"), -1);
+  assert.equal(W.todayIndex(null, "2026-12-15"), -1);
+});
+test("moving a dinner swaps it with the other night, and both count as picked (PLAN-14)", () => {
+  const w = W.moveDinner(weekOf(), 2, 4);
+  assert.equal(w.nights[2].recipeId, "shakshuka"); assert.equal(w.nights[4].recipeId, "turkeyBolognese");
+  assert.ok(w.nights[2].picked && w.nights[4].picked);
+  assert.equal(w.nights[2].date, "2026-12-14", "dates stay put");
+  const toOut = W.moveDinner(weekOf(), 5, 1);
+  assert.equal(toOut.nights[1].recipeId, "enchiladaBake"); assert.equal(toOut.nights[1].side, "frozenGreenBeans"); assert.equal(toOut.nights[1].skip, false);
+  assert.equal(toOut.nights[5].skip, true); assert.equal(toOut.nights[5].recipeId, null);
+  assert.equal(W.moveDinner(weekOf(), 2, 2).nights[2].picked, false);
+});
+test("a shuffle mid-week keeps the dinners already eaten", () => {
+  const w = W.lockPast(weekOf(), "2026-12-15");
+  assert.deepEqual(w.nights.map(n => !!n.picked), [true, false, true, false, false, false, false]);
+  const again = PL.reshuffle(ctxOf(), w, 99);
+  assert.equal(again.nights[0].recipeId, "turkeyChili"); assert.equal(again.nights[2].recipeId, "turkeyBolognese");
+});
+test("Thaw tonight: the day before a dinner whose meat is in the freezer (PLAN-15)", () => {
+  const frozen = [{ foodId: "groundTurkey", status: "have", staple: false, spot: "freezer" }, { foodId: "chickenBreast", status: "have", staple: false }];
+  const ctx = ctxOf({ pantry: frozen });
+  assert.deepEqual(W.thawTonight(ctx, weekOf(), "2026-12-13"), [{ date: "2026-12-14", recipeId: "turkeyBolognese", foods: ["groundTurkey"] }]);
+  assert.deepEqual(W.thawTonight(ctx, weekOf(), "2026-12-14"), [], "Tuesday has no frozen meat");
+  assert.deepEqual(W.thawTonight(ctx, weekOf(), "2026-12-16"), [], "chicken breasts kept in the fridge");
+  assert.deepEqual(W.thawTonight(ctx, weekOf(), "2026-12-18"), [], "the week is over tomorrow");
+  const out = ctxOf({ pantry: [Object.assign({}, frozen[0], { status: "out" })] });
+  assert.deepEqual(W.thawTonight(out, weekOf(), "2026-12-13"), [], "none left in the freezer");
+  const skipped = weekOf(); skipped.nights[2].skip = true;
+  assert.deepEqual(W.thawTonight(ctx, skipped, "2026-12-13"), [], "not cooking tomorrow");
+});
+test("the day after a dinner, ask about its ingredients in the pantry; dismissing ends it (PAN-8)", () => {
+  const ctx = ctxOf({ pantry: pantryOf(["groundTurkey", "spaghetti", "parmesan", "cumin", "rice"]) });
+  assert.deepEqual(W.checkIn(ctx, weekOf(), "2026-12-15"), { date: "2026-12-14", recipeId: "turkeyBolognese", foods: ["spaghetti", "groundTurkey", "parmesan"] });
+  assert.equal(W.checkIn(ctx, weekOf(), "2026-12-14"), null, "Sunday was a night off");
+  assert.equal(W.checkIn(ctx, weekOf(), "2026-12-12"), null, "the week hadn't started");
+  assert.equal(W.checkIn(ctxOf({ pantry: pantryOf(["cumin"]) }), weekOf(), "2026-12-13"), null, "spices aren't asked about");
+  const seen = W.seeCheckIn(weekOf(), "2026-12-14");
+  assert.equal(W.checkIn(ctx, seen, "2026-12-15"), null);
+  assert.deepEqual(W.seeCheckIn(seen, "2026-12-14").seen, ["2026-12-14"]);
+});
+test("a backup reminder after 14 days without one; Not now puts it off (APP-4)", () => {
+  const day = 864e5, t0 = Date.UTC(2026, 11, 1);
+  const st = o => Object.assign({ settings: { setupDone: true }, createdAt: t0, lastBackupAt: null, backupSnoozeUntil: null }, o);
+  assert.equal(W.backupDue(st(), t0 + 13 * day), 0);
+  assert.equal(W.backupDue(st(), t0 + 14 * day), 14);
+  assert.equal(W.backupDue(st({ lastBackupAt: t0 + 10 * day }), t0 + 20 * day), 0);
+  assert.equal(W.backupDue(st({ lastBackupAt: t0 + 10 * day }), t0 + 24 * day + 5), 14);
+  assert.equal(W.backupDue(st({ backupSnoozeUntil: t0 + 17 * day }), t0 + 16 * day), 0);
+  assert.equal(W.backupDue(st({ backupSnoozeUntil: t0 + 17 * day }), t0 + 18 * day), 18);
+  assert.equal(W.backupDue(st({ settings: { setupDone: false } }), t0 + 30 * day), 0, "not during setup");
 });
 
 console.log("App files");

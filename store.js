@@ -2,8 +2,8 @@
    Everything the family enters is one JSON record in localStorage under KEY. It is small
    (a few hundred foods and recipes), so it is read once at start and written after each change.
 
-   State, schema 2:
-     { schema, createdAt, lastBackupAt,
+   State, schema 3:
+     { schema, createdAt, lastBackupAt, backupSnoozeUntil (time, "Not now" on the backup reminder, or null),
        settings: { adults, children: [{ age }], allergies: [allergen id], diets: ["vegetarian"?], avoid: [food id],
                    shopDay (0 Sun … 6 Sat), weeknightMax (minutes), setupDone },
        pantry: [{ foodId, status: "have"|"low"|"out", staple }],
@@ -29,7 +29,7 @@
 "use strict";
 
 const KEY = "meal-planner-data";
-const SCHEMA = 2;
+const SCHEMA = 3;
 const BACKUP_APP = "meal-planner";
 
 function freshState(now = Date.now()) {
@@ -37,6 +37,7 @@ function freshState(now = Date.now()) {
     schema: SCHEMA,
     createdAt: now,
     lastBackupAt: null,
+    backupSnoozeUntil: null,
     settings: { adults: 2, children: [{ age: 2 }], allergies: [], diets: [], avoid: [], shopDay: 6, weeknightMax: 45, setupDone: false },
     pantry: [],
     customFoods: [],
@@ -51,7 +52,9 @@ function freshState(now = Date.now()) {
 // MIGRATIONS[n] turns a schema-n record into schema n+1.
 const MIGRATIONS = {
   // 2 (version 5): the shopping list is built and a shared list can be kept. Schema 1 never saved a list.
-  1: d => Object.assign({}, d, { schema: 2, list: null, shared: null })
+  1: d => Object.assign({}, d, { schema: 2, list: null, shared: null }),
+  // 3 (version 6): the backup reminder can be put off. A plan may also carry seen: [dates] (PAN-8).
+  2: d => Object.assign({}, d, { schema: 3, backupSnoozeUntil: null })
 };
 
 function migrate(data) {

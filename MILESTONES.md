@@ -251,7 +251,7 @@ list; browser suites `shop` and `share` (the link opens a working copy in a fres
   damaged link shows a plain message.
 - A new week's list carries over hand-added items that weren't bought.
 
-## M5 Through the week
+## M5 Through the week (built, version 6)
 
 **Goal:** the app helps on each day of the week, not only on shopping day.
 
@@ -266,6 +266,22 @@ list; browser suites `shop` and `share` (the link opens a working copy in a fres
 
 **Tests:** date logic with a fake clock (week start from shopping day, thaw day, the
 day-after card, 14-day reminder); browser suite `week`.
+
+**As built:**
+- During the plan's week, the Plan tab opens with a "Tonight" card: the dinner (tap for the
+  recipe), time, Cook double or Makes leftovers, the side, toddler notes, and Open recipe, Move,
+  Not cooking. Nights already past show just their dinner and can't be changed.
+- Move lists tonight and the nights after it; the two nights' dinners change places and both
+  count as picked, so a shuffle leaves them. Shuffle the rest also keeps the nights already past.
+- Not cooking leaves the pantry as it is, so anything bought for that dinner stays Have.
+- Thaw tonight (PLAN-15) shows the evening before a dinner whose meat or fish the pantry keeps in
+  the Freezer (set in the pantry item's "Kept in").
+- The day after a dinner, a card asks about its ingredients that are in the pantry (not spices)
+  with Have / Low / Out; Done hides it for good (saved in the plan as `seen`).
+- Backup reminder (APP-4): on the Plan tab when there's been no backup for 14 days (counted from
+  setup if there's never been one). "Export backup" saves the file; "Not now" hides it for 3 days.
+  Saved data schema 3 adds `backupSnoozeUntil`.
+- Fixed: the white button on the blue summary card was unreadable in the dark theme.
 
 **Then:** 4 weeks of real use, judged against the doc's success measures (plan and list in
 under 5 minutes, fewer foods to buy, less fresh food thrown out, used in 3 of 4 weeks).

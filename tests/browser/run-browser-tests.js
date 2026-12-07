@@ -685,6 +685,91 @@ const SUITES = {
     await c.ctx.close();
   },
 
+  // M5: through the week (PLAN-14, PLAN-15, PAN-8, APP-4 reminder), on Wednesday 16 Dec 2026.
+  async week() {
+    const NOW = new Date("2026-12-16T17:30:00");
+    const nights = ["turkeyChili", null, "turkeyBolognese", "friedRice", "shakshuka", "enchiladaBake", "chickenStirFry"]
+      .map((recipeId, i) => ({ date: `2026-12-${12 + i}`, skip: !recipeId, recipeId, picked: false, side: i === 5 ? "frozenGreenBeans" : null }));
+    const seed = { schema: 3, createdAt: NOW.getTime() - 20 * 864e5, settings: { setupDone: true, children: [{ age: 2 }], shopDay: 6 },
+      pantry: [{ foodId: "rice", status: "have", staple: true }, { foodId: "egg", status: "have", staple: false },
+        { foodId: "chickenBreast", status: "have", staple: false, spot: "freezer" }],
+      plan: { start: "2026-12-12", seed: 1, notes: [], confirmed: true, built: true, nights } };
+    const open = async (opts = {}) => {
+      const x = await newPage(opts);
+      await x.page.clock.setFixedTime(NOW);
+      await setUp(x.page, seed);
+      await x.page.goto(BASE);
+      return x;
+    };
+    const { ctx, page } = await open();
+    const data = () => page.evaluate(() => JSON.parse(localStorage.getItem("meal-planner-data")));
+    const body = () => page.locator("#planBody").innerText();
+    // Opens on tonight's dinner (PLAN-14).
+    const hero = page.locator("#planBody .hero").first();
+    assert.match(await hero.innerText(), /TONIGHT · WEDNESDAY[\s\S]*Mild shakshuka with feta & pita/i);
+    assert.ok(await hero.locator('[data-go="recipe"][data-param="shakshuka"]').first().isVisible());
+    // Thaw tonight for tomorrow's enchiladas (PLAN-15).
+    assert.match(await body(), /Thaw tonight: chicken breasts for tomorrow's chicken & bean enchilada bake/i);
+    // Last night's check-in (PAN-8): update eggs, then Done.
+    const card = page.locator("#planBody .card:has-text('last night')");
+    assert.match(await card.innerText(), /Veggie fried rice with egg last night/);
+    assert.deepEqual(await card.locator(".ci-row b").allTextContents(), ["Long-grain white rice", "Eggs"]);
+    await card.locator('[data-act="ci-status"][data-id="egg"][data-v="low"]').click();
+    assert.equal((await data()).pantry.find(i => i.foodId === "egg").status, "low");
+    await page.click('[data-act="ci-done"]');
+    assert.equal(await page.locator("#planBody .card:has-text('last night')").count(), 0);
+    assert.deepEqual((await data()).plan.seen, ["2026-12-15"]);
+    // Nights already past can't be swapped or moved.
+    assert.equal(await page.locator("#planBody .night >> nth=0 >> [data-act]").count(), 0);
+    assert.equal(await page.locator("#planBody .night >> nth=3 >> [data-act]").count(), 0);
+    // Move tonight's dinner to Friday: only tonight onwards is offered.
+    await hero.locator('[data-act="move"]').click();
+    const opts = await page.locator('#swapBody [data-act="move-to"]').allTextContents();
+    assert.equal(opts.length, 2, opts.join(" | "));
+    assert.match(opts[1], /Friday[\s\S]*Swaps with Honey-garlic chicken/);
+    await page.locator('#swapBody [data-act="move-to"]').nth(1).click();
+    let d = await data();
+    assert.equal(d.plan.nights[4].recipeId, "chickenStirFry"); assert.equal(d.plan.nights[6].recipeId, "shakshuka");
+    assert.match(await page.locator("#planBody .hero").first().innerText(), /Honey-garlic chicken/);
+    // Shuffle keeps the dinners already eaten.
+    await page.click('[data-act="w-shuffle"]');
+    d = await data();
+    assert.deepEqual(d.plan.nights.slice(0, 4).map(n => n.recipeId), ["turkeyChili", null, "turkeyBolognese", "friedRice"]);
+    // Not cooking tonight: the food stays in the pantry.
+    const before = JSON.stringify((await data()).pantry);
+    await page.locator("#planBody .hero").first().locator('[data-act="w-skip"]').click();
+    assert.match(await page.locator("#planBody .hero").first().innerText(), /Not cooking tonight/);
+    assert.equal(JSON.stringify((await data()).pantry), before);
+    // Backup reminder after 14 days (APP-4): Export backup saves a file and the reminder goes.
+    assert.match(await body(), /You haven't made a backup yet/);
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.click('[data-act="backup-now"]')]);
+    assert.match(dl.suggestedFilename(), /^meal-planner-backup-2026-12-16\.json$/);
+    assert.doesNotMatch(await body(), /backup yet/);
+    assert.ok((await data()).lastBackupAt);
+    assert.deepEqual(page.errors, []);
+    await ctx.close();
+    // How it looks, light and dark, with every button big enough to tap.
+    fs.mkdirSync(OUT, { recursive: true });
+    for (const scheme of ["light", "dark"]) for (const [w, h] of [[360, 740], [390, 844]]) {
+      const x = await open({ colorScheme: scheme, viewport: { width: w, height: h } });
+      await x.page.evaluate(() => document.fonts.ready);
+      const m = await x.page.evaluate(() => ({ overflow: document.documentElement.scrollWidth > innerWidth,
+        small: [...document.querySelectorAll("#scr-plan button")].filter(b => b.offsetParent).map(b => b.getBoundingClientRect()).filter(r => r.height < 44 || r.width < 44).length }));
+      assert.ok(!m.overflow, `${scheme} ${w}x${h} week: sideways scroll`);
+      assert.equal(m.small, 0, `${scheme} ${w}x${h} week: a button smaller than 44 px`);
+      await x.page.screenshot({ path: path.join(OUT, `week-${scheme}-${w}x${h}.png`), fullPage: true });
+      await x.ctx.close();
+    }
+    // Not now puts the reminder off for a few days.
+    const b = await open();
+    await b.page.click('[data-act="backup-later"]');
+    assert.doesNotMatch(await b.page.locator("#planBody").innerText(), /backup yet/);
+    await b.page.reload();
+    assert.doesNotMatch(await b.page.locator("#planBody").innerText(), /backup yet/);
+    assert.deepEqual(b.page.errors, []);
+    await b.ctx.close();
+  },
+
   async damaged() {
     const { ctx, page } = await newPage();
     await page.addInitScript(() => { if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); localStorage.setItem("meal-planner-data", "{oops"); } });

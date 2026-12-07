@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Meal Planner</title>
-<meta name="app-version" content="5">
+<meta name="app-version" content="6">
 <meta name="theme-color" content="#EAF4FD" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#11161D" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -66,6 +66,7 @@ addEventListener("error", function (e) {
   --brand-ink: #0E4C8C; --brand-tint: #D6ECFD; --brand-wash: #EEF7FF; --on-brand-muted: #123D68;
   --orange: #A3480B; --orange-ink: #8A3D0A; --orange-tint: #FCEBDD; --info-ink: #5B3FA6; --info-tint: #EFEAFB;
   --hero-gradient: linear-gradient(135deg, #A8D8FB, #5AAEF2);
+  --hero-btn: #FFFFFF;   /* the summary card stays light in both themes, so its plain buttons stay white */
   --radius-card: 20px; --radius-hero: 24px; --radius-input: 16px; --radius-pill: 999px; --radius-sheet: 28px; --radius-nav: 26px;
   --shadow-card: 0 1px 2px rgb(40 110 180 / 0.05), 0 4px 16px rgb(40 110 180 / 0.08);
   --shadow-nav: 0 8px 28px rgb(40 110 180 / 0.18);
@@ -204,7 +205,7 @@ select.text { appearance: auto; }
 .hero .big { display: flex; flex-wrap: wrap; gap: 6px 22px; }
 .hero .big span { display: grid; font-size: 13px; font-weight: 600; color: var(--on-brand-muted); }
 .hero .big b { font: 700 30px/1.05 var(--font-display); color: var(--on-brand); }
-.hero .btn { background: var(--surface); color: var(--on-brand); border-color: transparent; justify-self: start; }
+.hero .btn { background: var(--hero-btn); color: var(--on-brand); border-color: transparent; justify-self: start; }
 .hero .btn.primary { background: var(--on-brand); color: #fff; box-shadow: none; }
 .night { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-card); padding: 14px 16px; display: grid; gap: 8px; }
 .night.skip { background: transparent; box-shadow: none; border-style: dashed; }
@@ -286,6 +287,17 @@ dialog::backdrop { background: rgb(8 20 32 / 0.45); }
 .tag { font-weight: 700; color: var(--brand-text); }
 ul.plain { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .hero .big + p { margin-top: 2px; }
+/* Through the week (PLAN-14, PAN-8) */
+.hero .label { font: 600 12px var(--font-sans); letter-spacing: .06em; text-transform: uppercase; color: var(--on-brand-muted); }
+.hero .dish { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; font: 700 24px/1.2 var(--font-display); color: var(--on-brand); min-height: 44px; }
+.hero .meta { font-size: 14px; font-weight: 600; color: var(--on-brand-muted); }
+.hero .tod { background: rgb(255 255 255 / 0.55); border-radius: 16px; padding: 10px 14px; color: var(--on-brand); font-size: 14px; display: grid; gap: 4px; }
+.night.past { box-shadow: none; }
+.ci-row { display: grid; gap: 6px; }
+.ci-row + .ci-row { border-top: 1px solid var(--line-soft); padding-top: 10px; }
+.nudge { display: grid; gap: 10px; }
+.btns.pair .btn { flex: 1 1 100px; }
+.hero .btn.wide { justify-self: stretch; }
 </style>
 </head>
 <body>
@@ -474,6 +486,7 @@ ul.plain { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 <script src="planner.js"></script>
 <script src="shopping.js"></script>
 <script src="share.js"></script>
+<script src="week.js"></script>
 <script src="app.js"></script>
 <script>if (!window.__mp.ok) mpFail("The app's main file (app.js) didn't finish starting. It may be from a different version than index.html.");</script>
 </body>
